@@ -493,3 +493,126 @@ describe('mock space update and delete api', () => {
     expect(mockSpaceMembers.some((member) => member.spaceId === 's02')).toBe(false)
   })
 })
+
+describe('mock picture admin api', () => {
+  let basePictures: PictureVO[]
+  let baseSpaces: SpaceVO[]
+
+  beforeEach(() => {
+    basePictures = [...mockPictures]
+    baseSpaces = mockSpaces.map((space) => ({ ...space }))
+  })
+
+  afterEach(() => {
+    mockPictures.splice(0, mockPictures.length, ...basePictures)
+    mockSpaces.splice(0, mockSpaces.length, ...baseSpaces)
+  })
+
+  async function login(account = 'admin'): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: account, userPassword: '12345678' })
+    })
+  }
+
+  async function post(
+    path: string,
+    body: unknown
+  ): Promise<{ code: number; message: string; data: unknown }> {
+    const res = await fetch(`http://localhost${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  async function list(
+    body: Record<string, unknown>
+  ): Promise<{ code: number; data: { records: PictureVO[]; total: number } }> {
+    const res = await fetch('http://localhost/api/picture/list/page/vo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current: 1, pageSize: 20, ...body })
+    })
+    return res.json()
+  }
+
+  it('filters pictures by id, name, userId and reviewStatus', async () => {
+    const byId = await list({ id: 'p01' })
+    expect(byId.code).toBe(0)
+    expect(byId.data.records.map((picture) => picture.id)).toEqual(['p01'])
+
+    const byName = await list({ name: '黄昏天台' })
+    expect(byName.data.records.length).toBeGreaterThan(0)
+    expect(byName.data.records.every((picture) => picture.name.includes('黄昏天台'))).toBe(true)
+
+    const byUser = await list({ userId: 'u01' })
+    expect(byUser.data.records.length).toBeGreaterThan(0)
+    expect(byUser.data.records.every((picture) => picture.userId === 'u01')).toBe(true)
+
+    const pending = await list({ reviewStatus: 0 })
+    expect(pending.data.records.length).toBeGreaterThan(0)
+    expect(pending.data.records.every((picture) => picture.reviewStatus === 0)).toBe(true)
+  })
+
+  it('reviews a picture and reflects the new status on fetch', async () => {
+    await login()
+    const before = await fetch('http://localhost/api/picture/get/vo?id=p06')
+    expect((await before.json()).data.reviewStatus).toBe(0)
+
+    const reviewed = await post('/api/picture/review', {
+      id: 'p06',
+      reviewStatus: 1,
+      reviewMessage: '内容合规'
+    })
+    expect(reviewed.code).toBe(0)
+
+    const after = await fetch('http://localhost/api/picture/get/vo?id=p06')
+    const afterBody = await after.json()
+    expect(afterBody.data.reviewStatus).toBe(1)
+    expect(afterBody.data.reviewMessage).toBe('内容合规')
+  })
+
+  it('updates picture name, introduction, category and tags', async () => {
+    await login()
+
+    const body = await post('/api/picture/update', {
+      id: 'p01',
+      name: '更新后的名称',
+      introduction: '更新后的简介',
+      category: '海报',
+      tags: ['创意', '高清']
+    })
+    expect(body.code).toBe(0)
+
+    const picture = mockPictures.find((item) => item.id === 'p01')
+    expect(picture).toMatchObject({
+      name: '更新后的名称',
+      introduction: '更新后的简介',
+      category: '海报',
+      tags: ['创意', '高清']
+    })
+  })
+
+  it('batch fetches up to 20 pictures and returns the count', async () => {
+    await login()
+    const before = mockPictures.length
+
+    const body = await post('/api/picture/upload/batch', {
+      searchText: '城市夜景',
+      count: 25,
+      namePrefix: '城市',
+      spaceId: 's01'
+    })
+
+    expect(body.code).toBe(0)
+    expect(body.data).toBe(20)
+    expect(mockPictures).toHaveLength(before + 20)
+    const created = mockPictures.slice(before)
+    expect(created.every((picture) => picture.name.startsWith('城市'))).toBe(true)
+    expect(created.every((picture) => picture.spaceId === 's01')).toBe(true)
+    expect(created.every((picture) => picture.userId === 'u03')).toBe(true)
+  })
+})

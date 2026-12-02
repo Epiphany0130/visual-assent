@@ -2,7 +2,10 @@ import { http, HttpResponse } from 'msw'
 import type {
   LoginUserVO,
   Page,
+  PictureAdminUpdateRequest,
+  PictureBatchFetchRequest,
   PictureQueryRequest,
+  PictureReviewRequest,
   PictureVO,
   SpaceVO
 } from '@/api/types'
@@ -26,6 +29,12 @@ function ok<T>(data: T) {
 
 function fail(code: number, message: string) {
   return HttpResponse.json({ code, data: null, message })
+}
+
+/** 图片审核与批量抓取属于管理端能力，仅管理员可调用。 */
+function adminSession(): LoginUserVO | null {
+  const session = getMockSession()
+  return session?.userRole === 'admin' ? session : null
 }
 
 function matchesText(picture: PictureVO, searchText: string): boolean {
@@ -147,6 +156,15 @@ function filterPictures(body: PictureListBody): PictureVO[] {
       // 与真实接口一致：未传 spaceId 时只返回公共图库。
       return false
     }
+    if (body.id && picture.id !== body.id) return false
+    if (
+      body.name?.trim() &&
+      !picture.name.toLowerCase().includes(body.name.trim().toLowerCase())
+    ) {
+      return false
+    }
+    if (body.userId && picture.userId !== body.userId) return false
+    if (body.reviewStatus !== undefined && picture.reviewStatus !== body.reviewStatus) return false
     if (body.category && picture.category !== body.category) return false
     if (body.tags?.length && !body.tags.every((tag) => picture.tags?.includes(tag))) {
       return false
@@ -210,6 +228,72 @@ export const pictureHandlers = [
   }),
 
   http.get('*/api/picture/tag_category', () => ok(mockTags)),
+
+  http.post('*/api/picture/update', async ({ request }) => {
+    if (!adminSession()) return fail(40100, '无权限')
+    const body = (await request.json()) as PictureAdminUpdateRequest
+    if (!body.id) return fail(40000, 'id 不能为空')
+    const picture = mockPictures.find((item) => item.id === body.id)
+    if (!picture) return fail(40400, '图片不存在')
+    if (body.name !== undefined) {
+      const name = body.name.trim()
+      if (!name) return fail(40000, '图片名称不能为空')
+      picture.name = name
+    }
+    if (body.introduction !== undefined) picture.introduction = body.introduction
+    if (body.category !== undefined) picture.category = body.category
+    if (body.tags !== undefined) picture.tags = [...body.tags]
+    picture.editTime = new Date().toISOString()
+    picture.updateTime = picture.editTime
+    return ok(true)
+  }),
+
+  http.post('*/api/picture/review', async ({ request }) => {
+    if (!adminSession()) return fail(40100, '无权限')
+    const body = (await request.json()) as PictureReviewRequest
+    if (!body.id) return fail(40000, 'id 不能为空')
+    if (body.reviewStatus !== 1 && body.reviewStatus !== 2) {
+      return fail(40000, '审核状态不合法')
+    }
+    const picture = mockPictures.find((item) => item.id === body.id)
+    if (!picture) return fail(40400, '图片不存在')
+    const message = body.reviewMessage?.trim()
+    if (body.reviewStatus === 2 && !message) return fail(40000, '拒绝时必须填写审核意见')
+    picture.reviewStatus = body.reviewStatus
+    picture.reviewMessage = message || undefined
+    picture.editTime = new Date().toISOString()
+    picture.updateTime = picture.editTime
+    return ok(true)
+  }),
+
+  http.post('*/api/picture/upload/batch', async ({ request }) => {
+    const session = adminSession()
+    if (!session) return fail(40100, '无权限')
+    const body = (await request.json()) as PictureBatchFetchRequest
+    const searchText = body.searchText?.trim()
+    if (!searchText) return fail(40000, '搜索关键词不能为空')
+    const requested = Math.floor(Number(body.count))
+    if (!Number.isFinite(requested) || requested < 1) {
+      return fail(40000, '抓取数量需在 1-20 之间')
+    }
+    const count = Math.min(20, requested)
+    const spaceId = body.spaceId ? String(body.spaceId) : undefined
+    const space = findSpace(spaceId)
+    if (spaceId && !space) return fail(40400, '空间不存在')
+    const quota = spaceQuotaError(space)
+    if (quota) return quota
+    const prefix = body.namePrefix?.trim() || searchText
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const created = Array.from({ length: count }, (_, index) =>
+      saveUploadedPicture(
+        { name: `${prefix}-${index + 1}.jpg`, size: 0, url: `/mock/fetched/${stamp}-${index + 1}.jpg` },
+        spaceId,
+        `${prefix} ${String(index + 1).padStart(2, '0')}`,
+        session
+      )
+    )
+    return ok(created.length)
+  }),
 
   http.post('*/api/picture/delete', async ({ request }) => {
     const body = (await request.json()) as { id?: string }

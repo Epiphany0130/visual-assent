@@ -94,7 +94,8 @@ function buildPicture(index: number): PictureVO {
       palette: color.name,
       tags
     }),
-    reviewStatus: 1,
+    // 每 5 张留 1 张待审核，覆盖后台审核流程。
+    reviewStatus: index % 5 === 0 ? 0 : 1,
     spaceId: SPACE_BY_INDEX.get(index),
     createTime,
     editTime: createTime,

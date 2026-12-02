@@ -130,6 +130,33 @@ export interface PictureUploadUrlRequest {
   spaceId: string
 }
 
+/** 管理员修改图片基础信息。 */
+export interface PictureAdminUpdateRequest {
+  id: string
+  name?: string
+  introduction?: string
+  category?: string
+  tags?: string[]
+}
+
+/** 审核状态：1 通过、2 拒绝。 */
+export type PictureReviewStatus = 1 | 2
+
+/** 管理员审核；拒绝时 `reviewMessage` 必填。 */
+export interface PictureReviewRequest {
+  id: string
+  reviewStatus: PictureReviewStatus
+  reviewMessage?: string
+}
+
+/** 按关键词批量抓取图片；`count` 上限 20。 */
+export interface PictureBatchFetchRequest {
+  searchText: string
+  count: number
+  namePrefix?: string
+  spaceId?: string
+}
+
 /** 本地文件批量上传请求字段；文件本身走 multipart `files`。 */
 export interface PictureBatchUploadRequest {
   spaceId: string
