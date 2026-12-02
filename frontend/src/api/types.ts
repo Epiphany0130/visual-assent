@@ -163,6 +163,55 @@ export interface PictureBatchUploadRequest {
   projectName?: string
 }
 
+/** 流转审核状态：0 待审核、1 已通过、2 已拒绝。 */
+export type TransferReviewStatus = 0 | 1 | 2
+
+/** 流转执行状态：0 未执行、1 已执行。 */
+export type TransferExecutionStatus = 0 | 1
+
+/** 图片流转申请详情。 */
+export interface PictureTransferVO {
+  id: string
+  pictureId: string
+  picture?: PictureVO
+  sourceSpaceId?: string
+  sourceSpace?: SpaceVO
+  targetSpaceId?: string
+  targetSpace?: SpaceVO
+  userId: string
+  user?: UserVO
+  transferType: string
+  reason?: string
+  reviewStatus: TransferReviewStatus
+  reviewMessage?: string
+  status: TransferExecutionStatus
+  createTime?: string
+}
+
+/** 发起流转；目标空间留空表示转入公共图库。 */
+export interface TransferAddRequest {
+  pictureId: string
+  targetSpaceId?: string
+  transferType?: string
+  reason?: string
+}
+
+/** 管理员审核流转；拒绝时 `reviewMessage` 必填。 */
+export interface TransferReviewRequest {
+  transferId: string
+  reviewStatus: 1 | 2
+  reviewMessage?: string
+}
+
+/** 流转分页查询。 */
+export interface TransferQueryRequest extends PageQuery {
+  pictureId?: string
+  sourceSpaceId?: string
+  targetSpaceId?: string
+  userId?: string
+  reviewStatus?: TransferReviewStatus
+}
+
 export interface TagCategory {
   tagList: string[]
   categoryList: string[]

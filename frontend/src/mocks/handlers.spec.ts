@@ -3,8 +3,9 @@ import { setupServer } from 'msw/node'
 import { handlers } from './handlers'
 import { mockPictures } from './data/pictures'
 import { mockSpaceMembers, mockSpaces } from './data/spaces'
+import { mockTransfers } from './data/transfers'
 import { clearMockSession } from './session'
-import type { PictureVO, SpaceUserVO, SpaceVO } from '@/api/types'
+import type { PictureTransferVO, PictureVO, SpaceUserVO, SpaceVO } from '@/api/types'
 
 const server = setupServer(...handlers)
 beforeAll(() => server.listen())
@@ -709,5 +710,171 @@ describe('mock admin space api', () => {
     expect(mockSpaces.some((space) => space.id === 's02')).toBe(false)
     expect(mockPictures.some((picture) => picture.spaceId === 's02')).toBe(false)
     expect(mockSpaceMembers.some((member) => member.spaceId === 's02')).toBe(false)
+  })
+})
+
+describe('mock picture transfer api', () => {
+  let baseTransfers: PictureTransferVO[]
+  let basePictures: PictureVO[]
+  let baseSpaces: SpaceVO[]
+
+  beforeEach(() => {
+    baseTransfers = mockTransfers.map((transfer) => ({ ...transfer }))
+    basePictures = [...mockPictures]
+    baseSpaces = mockSpaces.map((space) => ({ ...space }))
+  })
+
+  afterEach(() => {
+    mockTransfers.splice(0, mockTransfers.length, ...baseTransfers)
+    mockPictures.splice(0, mockPictures.length, ...basePictures)
+    mockSpaces.splice(0, mockSpaces.length, ...baseSpaces)
+  })
+
+  async function loginAdmin(): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: 'admin', userPassword: '12345678' })
+    })
+  }
+
+  async function post(
+    path: string,
+    body: unknown
+  ): Promise<{ code: number; message: string; data: unknown }> {
+    const res = await fetch(`http://localhost${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  it('returns only pending records from the review queue', async () => {
+    await loginAdmin()
+
+    const body = await post('/api/picture/transfer/review/list/page/vo', {
+      current: 1,
+      pageSize: 20
+    })
+
+    expect(body.code).toBe(0)
+    const records = (body.data as { records: PictureTransferVO[] }).records
+    expect(records).toHaveLength(3)
+    expect(records.every((record) => record.reviewStatus === 0)).toBe(true)
+    expect(records[0].picture?.id).toBeTruthy()
+    expect(records[0].user?.userAccount).toBeTruthy()
+  })
+
+  it('filters the all-records page by picture, spaces, user and review status', async () => {
+    await loginAdmin()
+
+    const all = await post('/api/picture/transfer/list/page/vo', { current: 1, pageSize: 20 })
+    expect(all.code).toBe(0)
+    expect((all.data as { total: number }).total).toBe(6)
+
+    const rejected = await post('/api/picture/transfer/list/page/vo', {
+      current: 1,
+      pageSize: 20,
+      reviewStatus: 2
+    })
+    const rejectedRecords = (rejected.data as { records: PictureTransferVO[] }).records
+    expect(rejectedRecords).toHaveLength(1)
+    expect(rejectedRecords[0].id).toBe('t05')
+
+    const byPicture = await post('/api/picture/transfer/list/page/vo', {
+      pictureId: 'p35'
+    })
+    expect(
+      (byPicture.data as { records: PictureTransferVO[] }).records.map((record) => record.id)
+    ).toEqual(['t03'])
+
+    const byUser = await post('/api/picture/transfer/list/page/vo', {
+      userId: 'u01'
+    })
+    expect(
+      (byUser.data as { records: PictureTransferVO[] }).records.map((record) => record.id).sort()
+    ).toEqual(['t01', 't03'])
+
+    const bySpaces = await post('/api/picture/transfer/list/page/vo', {
+      sourceSpaceId: 's03',
+      targetSpaceId: 's04'
+    })
+    expect(
+      (bySpaces.data as { records: PictureTransferVO[] }).records.map((record) => record.id)
+    ).toEqual(['t04'])
+  })
+
+  it('approves a transfer, moves the picture and refreshes both space usages', async () => {
+    await loginAdmin()
+    const sourceCount = mockSpaces.find((space) => space.id === 's01')?.totalCount ?? 0
+    const targetSpace = mockSpaces.find((space) => space.id === 's02')!
+    const targetCount = targetSpace.totalCount ?? 0
+    const targetSize = targetSpace.totalSize ?? 0
+    const picture = mockPictures.find((item) => item.id === 'p01')!
+    expect(picture.spaceId).toBeUndefined()
+
+    const body = await post('/api/picture/transfer/review', {
+      transferId: 't01',
+      reviewStatus: 1,
+      reviewMessage: '同意归档'
+    })
+
+    expect(body.code).toBe(0)
+    expect(picture.spaceId).toBe('s02')
+    expect(targetSpace.totalCount).toBe(targetCount + 1)
+    expect(targetSpace.totalSize).toBe(targetSize + (picture.picSize ?? 0))
+    expect(mockSpaces.find((space) => space.id === 's01')?.totalCount).toBe(sourceCount)
+    expect(mockTransfers.find((transfer) => transfer.id === 't01')).toMatchObject({
+      reviewStatus: 1,
+      reviewMessage: '同意归档',
+      status: 1
+    })
+
+    const pending = await post('/api/picture/transfer/review/list/page/vo', {
+      current: 1,
+      pageSize: 20
+    })
+    expect((pending.data as { total: number }).total).toBe(2)
+  })
+
+  it('keeps a pending transfer when the target space is missing', async () => {
+    await loginAdmin()
+    const picture = mockPictures.find((item) => item.id === 'p35')!
+
+    const body = await post('/api/picture/transfer/review', {
+      transferId: 't03',
+      reviewStatus: 1
+    })
+
+    expect(body.code).toBe(40000)
+    expect(body.message).toContain('目标空间不存在')
+    expect(picture.spaceId).toBe('s03')
+    expect(mockTransfers.find((transfer) => transfer.id === 't03')?.reviewStatus).toBe(0)
+  })
+
+  it('requires a review message when rejecting a transfer', async () => {
+    await loginAdmin()
+
+    const body = await post('/api/picture/transfer/review', {
+      transferId: 't02',
+      reviewStatus: 2
+    })
+
+    expect(body.code).toBe(40000)
+    expect(body.message).toContain('拒绝时必须填写审核意见')
+    expect(mockTransfers.find((transfer) => transfer.id === 't02')?.reviewStatus).toBe(0)
+  })
+
+  it('forbids non-admin callers from reading the review queue', async () => {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: 'demo', userPassword: '12345678' })
+    })
+
+    const body = await post('/api/picture/transfer/review/list/page/vo', { current: 1 })
+
+    expect(body.code).toBe(40100)
   })
 })
