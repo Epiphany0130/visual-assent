@@ -1,0 +1,62 @@
+import { test, expect } from '@playwright/test'
+
+test('renders six chapters and a gallery CTA', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: /每一帧/ })).toBeVisible()
+  await expect(page.getByText('06 / THE ARCHIVE')).toBeAttached()
+  await expect(page.getByRole('link', { name: /进入素材库/ }).first()).toHaveAttribute(
+    'href',
+    '/gallery'
+  )
+  // 沉浸式首页自带 header，访客也能直接登录/注册。
+  await expect(page.getByRole('link', { name: '登录', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '注册', exact: true })).toBeVisible()
+})
+
+test('keeps the header clusters clear at desktop widths', async ({ page, isMobile }) => {
+  // 首页 header 在桌面断点才显示六章进度；移动端由 390px 溢出检查覆盖。
+  test.skip(isMobile, 'desktop header geometry')
+
+  for (const width of [1024, 1100, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    await expect(page.locator('.hdr-segs')).toBeVisible()
+    await expect(page.locator('.hdr-right .account-menu')).toBeVisible()
+
+    const geometry = await page.evaluate(() => {
+      const segs = document.querySelector<HTMLElement>('.hdr-segs')!
+      const right = document.querySelector<HTMLElement>('.hdr-right')!
+      const account = document.querySelector<HTMLElement>('.hdr-right .account-menu')!
+      const segsBox = segs.getBoundingClientRect()
+      const rightBox = right.getBoundingClientRect()
+      return {
+        gap: rightBox.left - (segsBox.left + segsBox.width),
+        accountWidth: account.getBoundingClientRect().width,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      }
+    })
+
+    // 右侧簇必须从章节进度结束处之后再开始，留出至少 8px 视觉间隔。
+    expect(geometry.gap, `${width}px 下 .hdr-right 与 .hdr-segs 重叠`).toBeGreaterThan(8)
+    expect(geometry.accountWidth, `${width}px 下账户菜单不可见`).toBeGreaterThan(0)
+    expect(geometry.scrollWidth, `${width}px 下出现横向滚动`).toBeLessThanOrEqual(
+      geometry.innerWidth
+    )
+  }
+})
+
+test('falls back to static chapters with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveClass(/reduced/)
+})
+
+test('keeps a single pinned stage after leaving and returning', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: /进入素材库/ }).first().click()
+  await expect(page).toHaveURL(/\/gallery$/)
+  await page.getByRole('link', { name: 'LUMEN', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('.pin-spacer')).toHaveCount(1)
+})

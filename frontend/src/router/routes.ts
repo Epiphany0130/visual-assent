@@ -1,0 +1,100 @@
+import { defineComponent, h } from 'vue'
+import type { RouteRecordRaw } from 'vue-router'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    requiresAuth?: boolean
+    requiresAdmin?: boolean
+    immersive?: boolean
+    title?: string
+  }
+}
+
+/**
+ * P2 管理后台的占位视图，只保证账号菜单的后台入口有落点。
+ * 用 render 函数而不是 template 字符串，避免依赖运行时模板编译。
+ */
+const PlaceholderView = defineComponent({
+  name: 'PlaceholderView',
+  render: () => h('div')
+})
+
+/**
+ * 路由表。`isMock` 只影响图片详情：
+ * 真实后端的 `GET /picture/get/vo` 与日志接口都要求会话，未登录会返回
+ * 40100 并被全局处理器带去登录页，所以真接口模式必须先登录；mock 演示
+ * 保持详情公开，访客可以直接从图库点进详情。图库始终公开。
+ */
+export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'): RouteRecordRaw[] {
+  return [
+    {
+      path: '/',
+      component: () => import('@/layouts/PublicLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'home',
+          component: () => import('@/views/public/HomeView.vue'),
+          meta: { immersive: true, title: 'LUMEN' }
+        },
+        {
+          path: 'gallery',
+          name: 'gallery',
+          component: () => import('@/views/public/GalleryView.vue'),
+          meta: { title: '图库' }
+        },
+        {
+          path: 'p/:id',
+          name: 'picture',
+          component: () => import('@/views/public/PictureDetailView.vue'),
+          meta: { requiresAuth: !isMock, title: '图片详情' }
+        },
+        {
+          path: 'login',
+          name: 'login',
+          component: () => import('@/views/public/LoginView.vue'),
+          meta: { title: '登录' }
+        },
+        {
+          path: 'register',
+          name: 'register',
+          component: () => import('@/views/public/RegisterView.vue'),
+          meta: { title: '注册' }
+        }
+      ]
+    },
+    {
+      path: '/spaces',
+      component: () => import('@/layouts/WorkspaceLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'spaces',
+          component: () => import('@/views/workspace/SpacesView.vue'),
+          meta: { requiresAuth: true, title: '我的空间' }
+        }
+      ]
+    },
+    {
+      // 管理后台属于 P2，这里只保证账号菜单的后台入口有落点。
+      path: '/admin',
+      name: 'admin',
+      component: PlaceholderView,
+      meta: { requiresAdmin: true, title: '后台' }
+    },
+    {
+      path: '/403',
+      name: 'forbidden',
+      component: () => import('@/views/public/ForbiddenView.vue'),
+      meta: { title: '无权访问' }
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('@/views/public/NotFoundView.vue'),
+      meta: { title: '页面不存在' }
+    }
+  ]
+}
+
+export const routes: RouteRecordRaw[] = createRoutes()

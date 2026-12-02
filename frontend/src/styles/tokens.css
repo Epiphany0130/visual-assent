@@ -1,0 +1,15 @@
+:root {
+  --night: #0A0B0D;
+  --charcoal: #16181C;
+  --ash: #24272D;
+  --bone: #ECE6DC;
+  --haze: #9A958C;
+  --dusk: #E8894A;
+  --ember: #B8532A;
+  --volt: #C8FF2E;
+  --font-display: "Barlow Condensed", "Arial Narrow", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-body: "Manrope", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", monospace;
+  --radius-card: 10px;
+  --radius-pill: 999px;
+}

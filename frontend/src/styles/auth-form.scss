@@ -1,0 +1,150 @@
+// Shared LUMEN styling for the authentication cards.
+// LoginView and RegisterView import this file as their scoped style block so the
+// narrow-card look and the field treatment are defined once instead of copied.
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: clamp(24px, 5vw, 40px);
+  background: var(--charcoal);
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-card);
+}
+
+.auth-card__title {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 6vw, 44px);
+  font-weight: 800;
+  line-height: 0.95;
+  text-transform: uppercase;
+  color: var(--bone);
+}
+
+.auth-card__intro {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--haze);
+}
+
+.auth-card__success {
+  margin-top: 18px;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--night);
+  background: var(--volt);
+  border-radius: var(--radius-card);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.auth-form__error {
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--bone);
+  background: color-mix(in srgb, var(--ember) 22%, transparent);
+  border: 1px solid var(--ember);
+  border-radius: var(--radius-card);
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-field__label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--haze);
+}
+
+.auth-field__input {
+  width: 100%;
+  padding: 12px 14px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--bone);
+  background: var(--night);
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-card);
+  transition: border-color 0.2s ease;
+}
+
+.auth-field__input:hover {
+  border-color: var(--haze);
+}
+
+.auth-field__input:focus {
+  border-color: var(--volt);
+  outline: none;
+}
+
+.auth-field__input:focus-visible {
+  outline: 2px solid var(--volt);
+  outline-offset: 2px;
+}
+
+.auth-field__input[aria-invalid='true'] {
+  border-color: var(--dusk);
+}
+
+.auth-field__error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dusk);
+}
+
+.auth-form__submit {
+  margin-top: 6px;
+  padding: 12px 22px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--night);
+  background: var(--volt);
+  border: 1px solid var(--volt);
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.auth-form__submit:enabled:hover {
+  background: var(--bone);
+  border-color: var(--bone);
+}
+
+.auth-form__submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.auth-card__switch {
+  margin-top: 20px;
+  font-size: 13px;
+  color: var(--haze);
+}
+
+.auth-card__switch a {
+  color: var(--volt);
+  transition: color 0.2s ease;
+}
+
+.auth-card__switch a:hover {
+  color: var(--bone);
+}

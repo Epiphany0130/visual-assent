@@ -1,0 +1,78 @@
+// Bridge Arco Design variables onto the LUMEN tokens.
+// Arco keeps its primary ramp as comma-separated RGB channels because it reads
+// them through rgb(var(--primary-*)); the shades below form a hue-consistent
+// ramp around --volt (#C8FF2E) from tint (1) to shade (10).
+body,
+body[arco-theme='dark'] {
+  --primary-1: 247, 255, 224;
+  --primary-2: 239, 255, 192;
+  --primary-3: 230, 255, 161;
+  --primary-4: 222, 255, 130;
+  --primary-5: 211, 255, 88;
+  --primary-6: 200, 255, 46;
+  --primary-7: 172, 219, 41;
+  --primary-8: 134, 170, 34;
+  --primary-9: 95, 120, 28;
+  --primary-10: 58, 72, 21;
+
+  // Only the lower surfaces follow LUMEN. The upper elevation steps, fills and
+  // neutral scale keep Arco's dark theme values so elevation stays ordered and
+  // hover / zebra-stripe states remain distinguishable.
+  --color-bg-1: var(--night);
+  --color-bg-2: var(--charcoal);
+  --color-bg-3: var(--ash);
+
+  --color-text-1: var(--bone);
+  --color-text-2: var(--bone);
+  --color-text-3: var(--haze);
+  --color-text-4: var(--haze);
+
+  --color-border: var(--ash);
+  --color-border-1: var(--ash);
+  --color-border-2: var(--ash);
+  --color-border-3: var(--haze);
+  --color-border-4: var(--haze);
+
+  --color-secondary: var(--charcoal);
+  --color-secondary-hover: var(--ash);
+  --color-secondary-active: var(--ash);
+  --color-secondary-disabled: var(--charcoal);
+
+  --border-radius-small: 4px;
+  --border-radius-medium: var(--radius-card);
+  --border-radius-large: var(--radius-card);
+}
+
+// Arco hardcodes white on filled primary controls, which is only ~1.18:1 on the
+// bright volt ramp. Filled controls use the dark LUMEN foreground instead
+// (~16.69:1 on volt), matching the home CTA. The extra `body` prefix keeps
+// these ahead of Arco's same-specificity rules regardless of stylesheet order.
+body .arco-btn-primary,
+body .arco-btn-primary[type='button'],
+body .arco-btn-primary[type='submit'],
+body .arco-btn-primary:hover,
+body .arco-btn-primary[type='button']:hover,
+body .arco-btn-primary[type='submit']:hover,
+body .arco-btn-primary:active,
+body .arco-btn-primary[type='button']:active,
+body .arco-btn-primary[type='submit']:active,
+body .arco-btn-primary.arco-btn-loading,
+body .arco-btn-primary[type='button'].arco-btn-loading,
+body .arco-btn-primary[type='submit'].arco-btn-loading {
+  color: var(--night);
+}
+
+body .arco-checkbox-checked .arco-checkbox-icon-check {
+  color: var(--night);
+}
+
+body .arco-checkbox-indeterminate .arco-checkbox-icon::after,
+body .arco-radio-checked .arco-radio-icon::after {
+  background-color: var(--night);
+}
+
+body .arco-switch-checked .arco-switch-text,
+body .arco-switch[disabled].arco-switch-checked .arco-switch-text,
+body .arco-switch-loading.arco-switch-checked .arco-switch-text {
+  color: var(--night);
+}
