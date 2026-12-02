@@ -40,6 +40,13 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           meta: { requiresAuth: !isMock, title: '图片详情' }
         },
         {
+          // 协作房间只做实时预览，始终要求登录；空间/权限在页面进入前校验。
+          path: 'p/:id/room',
+          name: 'collab-room',
+          component: () => import('@/views/workspace/CollabRoomView.vue'),
+          meta: { requiresAuth: true, title: '协作房间' }
+        },
+        {
           path: 'login',
           name: 'login',
           component: () => import('@/views/public/LoginView.vue'),

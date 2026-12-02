@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
+import { spaceApi } from '@/api/spaces'
 import { transferApi } from '@/api/transfers'
 import type { LogAddRequest, PictureVO } from '@/api/types'
 import AppCover from '@/components/base/AppCover.vue'
@@ -36,6 +37,7 @@ const transferOpen = ref(false)
 const transferRecordId = ref<string | null>(null)
 const transferReviewStatus = ref<number | null>(null)
 const transferExecutionStatus = ref<number | null>(null)
+const spaceType = ref<number | undefined>(undefined)
 
 let requestId = 0
 
@@ -52,6 +54,16 @@ const actionPermissions = computed(() => {
 })
 
 defineExpose({ actionPermissions })
+
+/**
+ * 协作入口：需要编辑权限；公共图片直接允许，空间图片只允许团队空间（spaceType = 1），
+ * 私有空间即使本人可编辑也不提供实时协作。
+ */
+const canCollaborate = computed(() => {
+  if (!picture.value || !actionPermissions.value.canEdit) return false
+  if (!picture.value.spaceId) return true
+  return spaceType.value === 1
+})
 
 const downloadName = computed(() => {
   const detail = picture.value
@@ -89,6 +101,19 @@ function sendLog(request: (payload: LogAddRequest) => Promise<boolean>, payload:
   void request(payload).catch(() => {})
 }
 
+/** 空间图片需要知道空间类型：只有团队空间（spaceType = 1）才显示协作入口。 */
+async function loadSpaceType(spaceId: string, current: number): Promise<void> {
+  try {
+    const detail = await spaceApi.getVO(spaceId)
+    if (current !== requestId) return
+    spaceType.value = detail.spaceType
+  } catch {
+    if (current !== requestId) return
+    // 空间不可读时保守地隐藏协作入口，不影响详情页其他能力。
+    spaceType.value = undefined
+  }
+}
+
 async function load(): Promise<void> {
   const current = ++requestId
   const rawId = route.params.id
@@ -100,12 +125,14 @@ async function load(): Promise<void> {
   actionMessage.value = ''
   transferOpen.value = false
   resetTransferStatus()
+  spaceType.value = undefined
   picture.value = null
 
   try {
     const detail = await pictureApi.getVO(id)
     if (current !== requestId) return
     picture.value = detail
+    if (detail.spaceId) loadSpaceType(detail.spaceId, current)
     await loadTransferStatus(detail.id, current)
   } catch (cause) {
     if (current !== requestId) return
@@ -357,6 +384,14 @@ watch(
           >
             发起流转
           </button>
+          <RouterLink
+            v-if="canCollaborate"
+            class="detail__action"
+            data-test="action-collab"
+            :to="{ name: 'collab-room', params: { id: picture.id } }"
+          >
+            协作预览
+          </RouterLink>
         </div>
 
         <p

@@ -51,6 +51,24 @@ export interface LoginRequest {
   userPassword: string
 }
 
+/** 协作房间支持的预览动作，不落盘。 */
+export type EditAction = 'ZOOM_IN' | 'ZOOM_OUT' | 'ROTATE_LEFT' | 'ROTATE_RIGHT'
+
+/** 客户端发往 `/api/ws/picture/edit` 的消息。 */
+export interface CollabClientMessage {
+  type: 'ENTER_EDIT' | 'EXIT_EDIT' | 'EDIT_ACTION'
+  editAction?: EditAction
+}
+
+/** 协作服务端消息；`user` 用于确认编辑者和展示活动。 */
+export interface CollabServerMessage {
+  type: 'INFO' | 'ERROR' | 'ENTER_EDIT' | 'EXIT_EDIT' | 'EDIT_ACTION'
+  message?: string
+  editAction?: EditAction
+  user?: UserVO
+  pictureId?: string
+}
+
 export interface RegisterRequest {
   userAccount: string
   userPassword: string

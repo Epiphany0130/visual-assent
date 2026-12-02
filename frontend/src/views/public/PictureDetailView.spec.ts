@@ -4,8 +4,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
+import { spaceApi } from '@/api/spaces'
 import { transferApi } from '@/api/transfers'
-import type { PictureTransferVO, PictureVO } from '@/api/types'
+import type { PictureTransferVO, PictureVO, SpaceVO } from '@/api/types'
 import PictureDetailView from './PictureDetailView.vue'
 
 vi.mock('@/api/pictures', () => ({
@@ -18,6 +19,10 @@ vi.mock('@/api/logs', () => ({
 
 vi.mock('@/api/transfers', () => ({
   transferApi: { getVO: vi.fn(), add: vi.fn() }
+}))
+
+vi.mock('@/api/spaces', () => ({
+  spaceApi: { getVO: vi.fn() }
 }))
 
 const TRANSFER_KEY = 'lumen-transfer:p01'
@@ -62,6 +67,7 @@ function createDetailRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/p/:id', name: 'picture', component: PictureDetailView },
+      { path: '/p/:id/room', name: 'collab-room', component: { template: '<div />' } },
       { path: '/gallery', name: 'gallery', component: { template: '<div />' } }
     ]
   })
@@ -94,6 +100,12 @@ beforeEach(() => {
     reviewStatus: 1,
     status: 1
   })
+  vi.mocked(spaceApi.getVO).mockReset()
+  vi.mocked(spaceApi.getVO).mockResolvedValue({
+    id: 's01',
+    spaceName: 'Team 协作空间',
+    spaceType: 1
+  } satisfies SpaceVO)
   Reflect.deleteProperty(navigator, 'share')
   Reflect.deleteProperty(navigator, 'clipboard')
 })
@@ -255,4 +267,35 @@ it('clears the local transfer record when the stored transfer no longer exists',
   expect(transferApi.getVO).toHaveBeenCalledWith('t-deleted')
   expect(localStorage.getItem(TRANSFER_KEY)).toBeNull()
   expect(wrapper.find('[data-test="transfer-status"]').exists()).toBe(false)
+})
+
+it('links to the collaboration room for an editable team-space picture', async () => {
+  vi.mocked(pictureApi.getVO).mockResolvedValue({
+    ...fullPicture,
+    spaceId: 's01',
+    permissionList: ['picture:view', 'picture:edit']
+  })
+
+  const { wrapper } = await mountDetail()
+
+  expect(spaceApi.getVO).toHaveBeenCalledWith('s01')
+  const entry = wrapper.get('[data-test="action-collab"]')
+  expect(entry.attributes('href')).toBe('/p/p01/room')
+})
+
+it('hides the collaboration entry for a private-space picture', async () => {
+  vi.mocked(pictureApi.getVO).mockResolvedValue({
+    ...fullPicture,
+    spaceId: 's01',
+    permissionList: ['picture:view', 'picture:edit']
+  })
+  vi.mocked(spaceApi.getVO).mockResolvedValue({
+    id: 's01',
+    spaceName: 'Demo 私人空间',
+    spaceType: 0
+  } satisfies SpaceVO)
+
+  const { wrapper } = await mountDetail()
+
+  expect(wrapper.find('[data-test="action-collab"]').exists()).toBe(false)
 })

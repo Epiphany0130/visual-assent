@@ -1,12 +1,13 @@
 import { aiHandlers } from './ai'
 import { authHandlers } from './auth'
+import { collabHandlers } from './collab'
 import { logHandlers } from './logs'
 import { pictureHandlers } from './pictures'
 import { spaceHandlers } from './spaces'
 import { transferHandlers } from './transfers'
 import { userHandlers } from './users'
 
-/** 全部 P0/P1 mock handler；测试与浏览器 worker 共用同一份。 */
+/** 全部 P0/P1/P2 mock handler；测试与浏览器 worker 共用同一份。 */
 export const handlers = [
   ...authHandlers,
   ...pictureHandlers,
@@ -14,5 +15,6 @@ export const handlers = [
   ...transferHandlers,
   ...userHandlers,
   ...logHandlers,
-  ...aiHandlers
+  ...aiHandlers,
+  ...collabHandlers
 ]

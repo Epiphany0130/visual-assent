@@ -82,4 +82,12 @@ describe('workspace and admin routes', () => {
     expect(route?.meta?.requiresAuth).toBe(true)
     expect(route?.meta?.title).toBe('AI 生图')
   })
+
+  it('exposes the collaborative room at /p/:id/room behind auth', () => {
+    const route = findRoute(createRoutes(true), 'collab-room')
+    expect(route?.path).toBe('p/:id/room')
+    expect(route?.meta?.requiresAuth).toBe(true)
+    expect(route?.meta?.title).toBe('协作房间')
+    expect(typeof route?.component).toBe('function')
+  })
 })
