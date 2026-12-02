@@ -7,6 +7,7 @@ import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
+import AdminPager from '@/components/admin/AdminPager.vue'
 import UserFormDialog, { type UserFormValues } from '@/components/admin/UserFormDialog.vue'
 
 const PAGE_SIZE = 10
@@ -24,8 +25,10 @@ const current = ref(1)
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+const idQuery = ref('')
 const accountQuery = ref('')
 const nameQuery = ref('')
+const profileQuery = ref('')
 const roleFilter = ref<UserRole | ''>('')
 
 const formOpen = ref(false)
@@ -60,8 +63,10 @@ async function load(): Promise<void> {
     const page = await userApi.listPage({
       current: current.value,
       pageSize: PAGE_SIZE,
+      id: idQuery.value.trim() || undefined,
       userAccount: accountQuery.value.trim() || undefined,
       userName: nameQuery.value.trim() || undefined,
+      userProfile: profileQuery.value.trim() || undefined,
       userRole: roleFilter.value || undefined
     })
     users.value = page.records
@@ -81,8 +86,10 @@ function search(): void {
 }
 
 function clearFilters(): void {
+  idQuery.value = ''
   accountQuery.value = ''
   nameQuery.value = ''
+  profileQuery.value = ''
   roleFilter.value = ''
   current.value = 1
   void load()
@@ -115,7 +122,7 @@ async function handleSubmit(values: UserFormValues): Promise<void> {
         userAvatar: values.userAvatar || undefined,
         userRole: values.userRole
       })
-      successMessage.value = '用户创建成功，默认密码 12345678'
+      successMessage.value = '用户创建成功，初始密码为后端默认密码，请首次登录后修改'
     } else if (editingUser.value) {
       await userApi.update({
         id: editingUser.value.id,
@@ -199,6 +206,15 @@ onMounted(() => {
       @submit.prevent="search"
     >
       <label class="admin-users__field">
+        <span>用户 ID</span>
+        <input
+          v-model="idQuery"
+          data-test="user-search-id"
+          type="search"
+          placeholder="搜索用户 ID"
+        >
+      </label>
+      <label class="admin-users__field">
         <span>账号</span>
         <input
           v-model="accountQuery"
@@ -214,6 +230,15 @@ onMounted(() => {
           data-test="user-search-name"
           type="search"
           placeholder="搜索昵称"
+        >
+      </label>
+      <label class="admin-users__field">
+        <span>简介</span>
+        <input
+          v-model="profileQuery"
+          data-test="user-profile-filter"
+          type="search"
+          placeholder="搜索简介"
         >
       </label>
       <label class="admin-users__field">
@@ -345,27 +370,12 @@ onMounted(() => {
       </table>
     </div>
 
-    <nav
+    <AdminPager
       v-if="pageCount > 1 && !loading && !error"
-      class="admin-users__pager"
-      aria-label="用户分页"
-    >
-      <button
-        type="button"
-        :disabled="current <= 1"
-        @click="goPage(current - 1)"
-      >
-        上一页
-      </button>
-      <span>第 {{ current }} / {{ pageCount }} 页</span>
-      <button
-        type="button"
-        :disabled="current >= pageCount"
-        @click="goPage(current + 1)"
-      >
-        下一页
-      </button>
-    </nav>
+      :current="current"
+      :page-count="pageCount"
+      @change="goPage"
+    />
 
     <UserFormDialog
       :open="formOpen"
@@ -632,41 +642,5 @@ onMounted(() => {
 .admin-users__action:disabled {
   cursor: not-allowed;
   opacity: 0.35;
-}
-
-.admin-users__pager {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: center;
-}
-
-.admin-users__pager button {
-  padding: 8px 16px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--haze);
-  background: transparent;
-  border: 1px solid var(--ash);
-  border-radius: var(--radius-pill);
-}
-
-.admin-users__pager button:hover:not(:disabled) {
-  color: var(--bone);
-  border-color: var(--haze);
-}
-
-.admin-users__pager button:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.admin-users__pager span {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: var(--haze);
 }
 </style>

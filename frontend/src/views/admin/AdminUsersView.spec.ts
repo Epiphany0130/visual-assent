@@ -101,6 +101,65 @@ describe('AdminUsersView', () => {
     expect(userApi.listPage).toHaveBeenCalledTimes(2)
   })
 
+  it('searches by id and profile and resets to the first page', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-test="user-search-id"]').setValue('u01')
+    await wrapper.get('[data-test="user-profile-filter"]').setValue('记录者')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(userApi.listPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'u01', userProfile: '记录者', current: 1, pageSize: 10 })
+    )
+  })
+
+  it('navigates pages through AdminPager', async () => {
+    vi.mocked(userApi.listPage).mockImplementation(async (query) => ({
+      current: query.current ?? 1,
+      pageSize: 10,
+      total: 25,
+      records: [demo, team]
+    }))
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).toContain('第 1 / 3 页')
+    expect(wrapper.get('button[aria-label="上一页"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('button[aria-label="下一页"]').trigger('click')
+    await flushPromises()
+
+    expect(userApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ current: 2 }))
+    expect(wrapper.text()).toContain('第 2 / 3 页')
+  })
+
+  it('tells the admin the default password must be changed on first login', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-test="create-user"]').trigger('click')
+    await wrapper.get('[data-test="user-form-account"]').setValue('newuser')
+    await wrapper.get('[data-test="user-form-name"]').setValue('新用户')
+    await wrapper.get('[data-test="user-form-submit"]').trigger('submit')
+    await flushPromises()
+
+    const message = wrapper.get('[data-test="user-success"]').text()
+    expect(message).toContain('默认密码')
+    expect(message).toContain('首次登录后修改')
+  })
+
+  it('bans a user by setting the role to ban', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-test="edit-user-u02"]').trigger('click')
+    await wrapper.get('[data-test="user-form-role"]').setValue('ban')
+    await wrapper.get('[data-test="user-form-submit"]').trigger('submit')
+    await flushPromises()
+
+    expect(userApi.update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'u02', userRole: 'ban' })
+    )
+  })
+
   it('deletes a user after confirmation', async () => {
     const wrapper = await mountView()
 
