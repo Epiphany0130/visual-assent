@@ -7,6 +7,7 @@ import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import SpaceDetailHeader from '@/components/workspace/SpaceDetailHeader.vue'
+import SpaceMembersTab from '@/components/workspace/SpaceMembersTab.vue'
 import SpacePicturesTab from '@/components/workspace/SpacePicturesTab.vue'
 import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
 import { hasPermission } from '@/utils/permission'
@@ -26,15 +27,9 @@ const TAB_DEFS: TabDef[] = [
   { key: 'analysis', label: '分析', permission: 'picture:view' }
 ]
 
-const PLACEHOLDER_COPY: Record<'members' | 'analysis', { title: string; description: string }> = {
-  members: {
-    title: '成员管理建设中',
-    description: 'P1 后续任务接入：邀请成员、调整角色与移除成员。'
-  },
-  analysis: {
-    title: '空间分析建设中',
-    description: 'P1 后续任务接入：用量趋势与图片分类分析。'
-  }
+const ANALYSIS_PLACEHOLDER = {
+  title: '空间分析建设中',
+  description: 'P1 后续任务接入：用量趋势与图片分类分析。'
 }
 
 const route = useRoute()
@@ -53,9 +48,7 @@ const visibleTabs = computed(() =>
   TAB_DEFS.filter((tab) => hasPermission(space.value?.permissionList, tab.permission))
 )
 const placeholder = computed(() =>
-  activeTab.value === 'members' || activeTab.value === 'analysis'
-    ? PLACEHOLDER_COPY[activeTab.value]
-    : null
+  activeTab.value === 'analysis' ? ANALYSIS_PLACEHOLDER : null
 )
 
 watch(visibleTabs, (tabs) => {
@@ -179,6 +172,11 @@ onBeforeUnmount(() => {
             v-else-if="activeTab === 'upload'"
             :space="space"
             @uploaded="handleUploaded"
+          />
+          <SpaceMembersTab
+            v-else-if="activeTab === 'members'"
+            :space-id="spaceId"
+            :permissions="space.permissionList"
           />
           <div
             v-else-if="placeholder"

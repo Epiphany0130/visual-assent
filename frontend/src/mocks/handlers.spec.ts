@@ -2,9 +2,9 @@ import { beforeAll, afterAll, afterEach, describe, it, expect } from 'vitest'
 import { setupServer } from 'msw/node'
 import { handlers } from './handlers'
 import { mockPictures } from './data/pictures'
-import { mockSpaces } from './data/spaces'
+import { mockSpaceMembers, mockSpaces } from './data/spaces'
 import { clearMockSession } from './session'
-import type { PictureVO, SpaceVO } from '@/api/types'
+import type { PictureVO, SpaceUserVO, SpaceVO } from '@/api/types'
 
 const server = setupServer(...handlers)
 beforeAll(() => server.listen())
@@ -222,5 +222,105 @@ describe('mock picture upload api', () => {
     expect(body.code).toBe(40301)
     expect(body.message).toContain('空间额度已满')
     expect(mockPictures).toHaveLength(before)
+  })
+})
+
+describe('mock space member api', () => {
+  let baseMembers: SpaceUserVO[]
+
+  beforeEach(() => {
+    baseMembers = mockSpaceMembers.map((member) => ({ ...member }))
+  })
+
+  afterEach(() => {
+    mockSpaceMembers.splice(0, mockSpaceMembers.length, ...baseMembers)
+  })
+
+  async function login(account: string): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: account, userPassword: '12345678' })
+    })
+  }
+
+  async function post(
+    path: string,
+    body: unknown
+  ): Promise<{ code: number; message: string; data: unknown }> {
+    const res = await fetch(`http://localhost${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  it('lists the members of a space the caller can manage', async () => {
+    await login('team')
+
+    const body = await post('/api/spaceUser/list', { spaceId: 's02' })
+
+    expect(body.code).toBe(0)
+    const members = body.data as SpaceUserVO[]
+    expect(members.length).toBeGreaterThan(0)
+    expect(members.every((member) => member.spaceId === 's02')).toBe(true)
+    expect(members[0].user?.userAccount).toBeTruthy()
+    expect(members[0].user).not.toHaveProperty('userPassword')
+  })
+
+  it('forbids member management to a space editor', async () => {
+    await login('demo')
+
+    const body = await post('/api/spaceUser/list', { spaceId: 's02' })
+
+    expect(body.code).toBe(40300)
+  })
+
+  it('adds a member and rejects duplicates', async () => {
+    await login('team')
+
+    const added = await post('/api/spaceUser/add', {
+      spaceId: 's02',
+      userId: 'u03',
+      spaceRole: 'viewer'
+    })
+    expect(added.code).toBe(0)
+
+    const duplicate = await post('/api/spaceUser/add', {
+      spaceId: 's02',
+      userId: 'u03',
+      spaceRole: 'viewer'
+    })
+    expect(duplicate.code).toBe(40000)
+    expect(duplicate.message).toContain('已在空间中')
+  })
+
+  it('protects the last admin from demotion and removal', async () => {
+    await login('team')
+
+    const demote = await post('/api/spaceUser/edit', { id: 'sm01', spaceRole: 'viewer' })
+    expect(demote.code).toBe(40000)
+    expect(demote.message).toContain('至少保留一位管理员')
+
+    const remove = await post('/api/spaceUser/delete', { id: 'sm01' })
+    expect(remove.code).toBe(40000)
+    expect(remove.message).toContain('至少保留一位管理员')
+
+    await post('/api/spaceUser/add', { spaceId: 's02', userId: 'u03', spaceRole: 'admin' })
+    const allowed = await post('/api/spaceUser/edit', { id: 'sm01', spaceRole: 'viewer' })
+    expect(allowed.code).toBe(0)
+  })
+
+  it('searches users by account and returns sanitized users', async () => {
+    await login('team')
+
+    const res = await fetch('http://localhost/api/user/search?account=tea')
+    const body = await res.json()
+
+    expect(body.code).toBe(0)
+    expect(body.data).toHaveLength(1)
+    expect(body.data[0].userAccount).toBe('team')
+    expect(body.data[0]).not.toHaveProperty('userPassword')
   })
 })

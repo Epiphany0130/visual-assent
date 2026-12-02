@@ -5,6 +5,8 @@ import type {
   Page,
   SpaceAddRequest,
   SpaceQueryRequest,
+  SpaceUserAddRequest,
+  SpaceUserUpdateRequest,
   SpaceUserVO,
   SpaceVO
 } from './types'
@@ -35,5 +37,21 @@ export const spaceApi = {
 export const spaceUserApi = {
   listMy(): Promise<SpaceUserVO[]> {
     return request<SpaceUserVO[]>({ url: '/spaceUser/list/my', method: 'post' })
+  },
+
+  list(spaceId: string): Promise<SpaceUserVO[]> {
+    return request<SpaceUserVO[]>({ url: '/spaceUser/list', method: 'post', data: { spaceId } })
+  },
+
+  add(payload: SpaceUserAddRequest): Promise<boolean> {
+    return request<boolean>({ url: '/spaceUser/add', method: 'post', data: payload })
+  },
+
+  edit(payload: SpaceUserUpdateRequest): Promise<boolean> {
+    return request<boolean>({ url: '/spaceUser/edit', method: 'post', data: payload })
+  },
+
+  remove(id: string): Promise<boolean> {
+    return request<boolean>({ url: '/spaceUser/delete', method: 'post', data: { id } })
   }
 }

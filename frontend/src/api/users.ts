@@ -28,5 +28,10 @@ export const userApi = {
 
   remove(id: string): Promise<boolean> {
     return request<boolean>({ url: '/user/delete', method: 'post', data: { id } })
+  },
+
+  /** 按账号模糊搜索用户；后端暂无该接口，当前仅 mock 提供。 */
+  search(account: string): Promise<UserVO[]> {
+    return request<UserVO[]>({ url: '/user/search', method: 'get', params: { account } })
   }
 }

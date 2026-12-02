@@ -189,6 +189,19 @@ export interface SpaceUserVO {
   space?: SpaceVO
 }
 
+/** 添加空间成员：角色只能是 viewer / editor / admin。 */
+export interface SpaceUserAddRequest {
+  spaceId: string
+  userId: string
+  spaceRole: SpaceRole
+}
+
+/** 修改空间成员角色。 */
+export interface SpaceUserUpdateRequest {
+  id: string
+  spaceRole: SpaceRole
+}
+
 /** 分享 / 下载日志载荷。 */
 export interface LogAddRequest {
   targetType?: string

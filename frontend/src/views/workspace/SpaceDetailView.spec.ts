@@ -3,12 +3,22 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SpaceDetailView from './SpaceDetailView.vue'
 import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
-import { spaceApi } from '@/api/spaces'
+import { spaceApi, spaceUserApi } from '@/api/spaces'
+import { userApi } from '@/api/users'
 import { pictureApi } from '@/api/pictures'
-import type { PictureVO, SpaceVO } from '@/api/types'
+import type { PictureVO, SpaceUserVO, SpaceVO } from '@/api/types'
 
 vi.mock('@/api/spaces', () => ({
-  spaceApi: { getVO: vi.fn() }
+  spaceApi: { getVO: vi.fn() },
+  spaceUserApi: {
+    list: vi.fn(),
+    add: vi.fn(),
+    edit: vi.fn(),
+    remove: vi.fn()
+  }
+}))
+vi.mock('@/api/users', () => ({
+  userApi: { search: vi.fn() }
 }))
 vi.mock('@/api/pictures', () => ({
   pictureApi: {
@@ -54,6 +64,15 @@ const picture: PictureVO = {
   spaceId: 's01'
 }
 
+const member: SpaceUserVO = {
+  id: 'sm01',
+  spaceId: 's01',
+  userId: 'u01',
+  spaceRole: 'admin',
+  createTime: '2026-01-02T09:00:00.000Z',
+  user: { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者' }
+}
+
 async function mountDetail(permissionList: string[] = OWNER_PERMISSIONS) {
   vi.mocked(spaceApi.getVO).mockResolvedValue({ ...space, permissionList })
 
@@ -89,6 +108,11 @@ beforeEach(() => {
     tagList: ['暖橙'],
     categoryList: ['建筑']
   })
+  vi.mocked(spaceUserApi.list).mockResolvedValue([member])
+  vi.mocked(spaceUserApi.add).mockResolvedValue(true)
+  vi.mocked(spaceUserApi.edit).mockResolvedValue(true)
+  vi.mocked(spaceUserApi.remove).mockResolvedValue(true)
+  vi.mocked(userApi.search).mockResolvedValue([])
 })
 
 describe('SpaceDetailView', () => {
@@ -136,18 +160,24 @@ describe('SpaceDetailView', () => {
     expect(wrapper.find('[data-test="space-tab-pictures"]').exists()).toBe(false)
   })
 
-  it('renders a P1 placeholder for the members and analysis tabs', async () => {
+  it('renders the members tab for an owner', async () => {
     const wrapper = await mountDetail(OWNER_PERMISSIONS)
 
-    for (const [key, copy] of [
-      ['members', '成员管理建设中'],
-      ['analysis', '空间分析建设中']
-    ] as const) {
-      await wrapper.get(`[data-test="space-tab-${key}"]`).trigger('click')
-      await flushPromises()
-      expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain(copy)
-      expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain('P1')
-    }
+    await wrapper.get('[data-test="space-tab-members"]').trigger('click')
+    await flushPromises()
+
+    expect(spaceUserApi.list).toHaveBeenCalledWith('s01')
+    expect(wrapper.get('[data-test="space-members"]').text()).toContain('demo')
+    expect(wrapper.find('[data-test="space-tab-placeholder"]').exists()).toBe(false)
+  })
+
+  it('renders a P1 placeholder for the analysis tab', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
+
+    await wrapper.get('[data-test="space-tab-analysis"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain('空间分析建设中')
+    expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain('P1')
   })
 
   it('renders the upload tab instead of a placeholder and reloads the space after upload', async () => {
