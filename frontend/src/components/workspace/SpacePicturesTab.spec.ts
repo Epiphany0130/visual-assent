@@ -13,6 +13,13 @@ vi.mock('@/api/pictures', () => ({
   }
 }))
 
+const transferDialogStub = {
+  name: 'TransferDialog',
+  props: ['open', 'picture'],
+  emits: ['close', 'submitted'],
+  template: '<div v-if="open" data-test="transfer-dialog-stub" />'
+}
+
 const picture: PictureVO = {
   id: 'p01',
   url: '/mock/pictures/p01.jpg',
@@ -47,7 +54,7 @@ async function mountTab(permissions: string[] = ['picture:view', 'picture:delete
 
   const wrapper = mount(SpacePicturesTab, {
     props: { spaceId: 's01', permissions },
-    global: { plugins: [router] }
+    global: { plugins: [router], stubs: { TransferDialog: transferDialogStub } }
   })
   await flushPromises()
   return wrapper
@@ -129,6 +136,23 @@ describe('SpacePicturesTab', () => {
     const wrapper = await mountTab(['picture:view'])
 
     expect(wrapper.find('[data-test="picture-delete"]').exists()).toBe(false)
+  })
+
+  it('shows the transfer action per picture only when permitted', async () => {
+    const allowed = await mountTab(['picture:view', 'picture:delete', 'picture:transfer'])
+    expect(allowed.find('[data-test="picture-transfer"]').exists()).toBe(true)
+
+    const viewer = await mountTab(['picture:view', 'picture:delete'])
+    expect(viewer.find('[data-test="picture-transfer"]').exists()).toBe(false)
+  })
+
+  it('opens the transfer dialog for the selected picture', async () => {
+    const wrapper = await mountTab(['picture:view', 'picture:transfer'])
+
+    await wrapper.get('[data-test="picture-transfer"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="transfer-dialog-stub"]').exists()).toBe(true)
   })
 
   it('asks for confirmation before deleting a picture', async () => {

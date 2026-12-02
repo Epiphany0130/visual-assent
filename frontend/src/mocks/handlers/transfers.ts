@@ -5,6 +5,7 @@ import type {
   PictureTransferVO,
   PictureVO,
   SpaceVO,
+  TransferAddRequest,
   TransferQueryRequest,
   TransferReviewRequest
 } from '@/api/types'
@@ -104,7 +105,51 @@ function targetQuotaError(picture: PictureVO, target: SpaceVO) {
   return null
 }
 
+function nextTransferId(): string {
+  const max = mockTransfers.reduce((value, transfer) => {
+    const numeric = Number(transfer.id.replace(/^t/, ''))
+    return Number.isFinite(numeric) ? Math.max(value, numeric) : value
+  }, 0)
+  return `t${String(max + 1).padStart(2, '0')}`
+}
+
 export const transferHandlers = [
+  /** 用户发起流转：记录进入待审队列，后台列表立即可见。 */
+  http.post('*/api/picture/transfer/add', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const body = (await request.json()) as TransferAddRequest
+    if (!body.pictureId) return fail(40000, '图片 ID 不能为空')
+    const picture = mockPictures.find((item) => item.id === body.pictureId)
+    if (!picture) return fail(40400, '图片不存在')
+
+    const targetSpaceId =
+      body.targetSpaceId === undefined || body.targetSpaceId === ''
+        ? undefined
+        : String(body.targetSpaceId)
+    if (targetSpaceId && !mockSpaces.some((space) => space.id === targetSpaceId)) {
+      return fail(40400, '目标空间不存在')
+    }
+    if (targetSpaceId && targetSpaceId === picture.spaceId) {
+      return fail(40000, '目标空间不能与源空间相同')
+    }
+
+    const transfer: PictureTransferVO = {
+      id: nextTransferId(),
+      pictureId: picture.id,
+      sourceSpaceId: picture.spaceId,
+      targetSpaceId,
+      userId: session.id,
+      transferType: body.transferType?.trim() || 'MOVE',
+      reason: body.reason?.trim() || undefined,
+      reviewStatus: 0,
+      status: 0,
+      createTime: new Date().toISOString()
+    }
+    mockTransfers.push(transfer)
+    return ok(transfer.id)
+  }),
+
   http.post('*/api/picture/transfer/list/page/vo', async ({ request }) => {
     if (!adminSession()) return fail(40100, '无权限')
     const body = (await request.json()) as TransferQueryRequest

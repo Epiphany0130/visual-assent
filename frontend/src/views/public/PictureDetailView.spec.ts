@@ -4,7 +4,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
-import type { PictureVO } from '@/api/types'
+import { transferApi } from '@/api/transfers'
+import type { PictureTransferVO, PictureVO } from '@/api/types'
 import PictureDetailView from './PictureDetailView.vue'
 
 vi.mock('@/api/pictures', () => ({
@@ -14,6 +15,20 @@ vi.mock('@/api/pictures', () => ({
 vi.mock('@/api/logs', () => ({
   logApi: { share: vi.fn(), download: vi.fn() }
 }))
+
+vi.mock('@/api/transfers', () => ({
+  transferApi: { getVO: vi.fn(), add: vi.fn() }
+}))
+
+const TRANSFER_KEY = 'lumen-transfer:p01'
+
+const transferDialogStub = {
+  name: 'TransferDialog',
+  props: ['open', 'picture'],
+  emits: ['close', 'submitted'],
+  template:
+    '<button v-if="open" data-test="stub-transfer-submit" @click="$emit(\'submitted\', \'t99\')">提交</button>'
+}
 
 const fullPicture: PictureVO = {
   id: 'p01',
@@ -55,18 +70,30 @@ function createDetailRouter() {
 async function mountDetail(id = 'p01') {
   const router = createDetailRouter()
   await router.push(`/p/${id}`)
-  const wrapper = mount(PictureDetailView, { global: { plugins: [router] } })
+  const wrapper = mount(PictureDetailView, {
+    global: { plugins: [router], stubs: { TransferDialog: transferDialogStub } }
+  })
   await flushPromises()
   return { router, wrapper }
 }
 
 beforeEach(() => {
+  localStorage.clear()
   vi.mocked(pictureApi.getVO).mockReset()
   vi.mocked(pictureApi.getVO).mockResolvedValue(fullPicture)
   vi.mocked(logApi.download).mockReset()
   vi.mocked(logApi.download).mockResolvedValue(true)
   vi.mocked(logApi.share).mockReset()
   vi.mocked(logApi.share).mockResolvedValue(true)
+  vi.mocked(transferApi.getVO).mockReset()
+  vi.mocked(transferApi.getVO).mockResolvedValue({
+    id: 't01',
+    pictureId: 'p01',
+    userId: 'u01',
+    transferType: 'MOVE',
+    reviewStatus: 1,
+    status: 1
+  })
   Reflect.deleteProperty(navigator, 'share')
   Reflect.deleteProperty(navigator, 'clipboard')
 })
@@ -179,4 +206,53 @@ it('downloads and shares through the utilities and logs without blocking', async
     spaceId: 's01'
   })
   expect(wrapper.get('[data-test="action-status"]').text()).toContain('复制')
+})
+
+it('opens the transfer dialog for a permitted picture and shows the pending record after submitting', async () => {
+  vi.mocked(pictureApi.getVO).mockResolvedValue({
+    ...fullPicture,
+    permissionList: ['picture:view', 'picture:transfer']
+  })
+  const { wrapper } = await mountDetail()
+
+  await wrapper.get('[data-test="action-transfer"]').trigger('click')
+  await flushPromises()
+
+  await wrapper.get('[data-test="stub-transfer-submit"]').trigger('click')
+  await flushPromises()
+
+  const status = wrapper.get('[data-test="transfer-status"]')
+  expect(status.text()).toContain('待审核')
+  expect(status.text()).toContain('t99')
+  expect(localStorage.getItem(TRANSFER_KEY)).toBe('t99')
+})
+
+it('restores a locally recorded transfer status on mount', async () => {
+  const transfer: PictureTransferVO = {
+    id: 't01',
+    pictureId: 'p01',
+    userId: 'u01',
+    transferType: 'MOVE',
+    reviewStatus: 1,
+    status: 0
+  }
+  localStorage.setItem(TRANSFER_KEY, 't01')
+  vi.mocked(transferApi.getVO).mockResolvedValue(transfer)
+  const { wrapper } = await mountDetail()
+
+  expect(transferApi.getVO).toHaveBeenCalledWith('t01')
+  const status = wrapper.get('[data-test="transfer-status"]')
+  expect(status.text()).toContain('已通过')
+  expect(status.text()).toContain('未执行')
+  expect(status.text()).toContain('t01')
+})
+
+it('clears the local transfer record when the stored transfer no longer exists', async () => {
+  localStorage.setItem(TRANSFER_KEY, 't-deleted')
+  vi.mocked(transferApi.getVO).mockRejectedValue(new ApiError(40400, '流转记录不存在'))
+  const { wrapper } = await mountDetail()
+
+  expect(transferApi.getVO).toHaveBeenCalledWith('t-deleted')
+  expect(localStorage.getItem(TRANSFER_KEY)).toBeNull()
+  expect(wrapper.find('[data-test="transfer-status"]').exists()).toBe(false)
 })

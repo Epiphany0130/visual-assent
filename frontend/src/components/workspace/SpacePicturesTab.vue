@@ -9,7 +9,9 @@ import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 import FilterChips from '@/components/business/FilterChips.vue'
 import PictureCard from '@/components/business/PictureCard.vue'
 import SearchBar from '@/components/business/SearchBar.vue'
+import TransferDialog from '@/components/business/TransferDialog.vue'
 import { hasPermission } from '@/utils/permission'
+import { saveTransferRecord } from '@/utils/transferStatus'
 
 const PAGE_SIZE = 20
 
@@ -32,9 +34,12 @@ const confirmTarget = ref<PictureVO | null>(null)
 const deleting = ref(false)
 const actionError = ref<string | null>(null)
 
+const transferTarget = ref<PictureVO | null>(null)
+
 let requestId = 0
 
 const canDelete = computed(() => hasPermission(props.permissions, 'picture:delete'))
+const canTransfer = computed(() => hasPermission(props.permissions, 'picture:transfer'))
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const hasFilters = computed(
   () => Boolean(searchText.value) || Boolean(category.value) || tags.value.length > 0
@@ -148,6 +153,18 @@ function askDelete(picture: PictureVO): void {
   confirmTarget.value = picture
 }
 
+function askTransfer(picture: PictureVO): void {
+  actionError.value = null
+  transferTarget.value = picture
+}
+
+/** 成功后保留弹窗展示待审状态；本地记录便于详情页继续回显。 */
+function handleTransferSubmitted(transferId: string): void {
+  const target = transferTarget.value
+  if (!target) return
+  saveTransferRecord(target.id, transferId)
+}
+
 async function confirmDelete(): Promise<void> {
   const target = confirmTarget.value
   if (!target) return
@@ -250,6 +267,16 @@ onBeforeUnmount(() => {
       >
         <PictureCard :picture="picture" />
         <button
+          v-if="canTransfer"
+          type="button"
+          class="space-pictures__transfer"
+          data-test="picture-transfer"
+          :aria-label="`流转图片：${picture.name}`"
+          @click="askTransfer(picture)"
+        >
+          流转
+        </button>
+        <button
           v-if="canDelete"
           type="button"
           class="space-pictures__delete"
@@ -293,6 +320,14 @@ onBeforeUnmount(() => {
       confirm-text="删除"
       @confirm="confirmDelete"
       @cancel="confirmTarget = null"
+    />
+
+    <TransferDialog
+      v-if="transferTarget"
+      :open="Boolean(transferTarget)"
+      :picture="transferTarget"
+      @close="transferTarget = null"
+      @submitted="handleTransferSubmitted"
     />
   </section>
 </template>
@@ -338,6 +373,28 @@ onBeforeUnmount(() => {
 
 .space-pictures__item {
   position: relative;
+}
+
+.space-pictures__transfer {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--bone);
+  background: color-mix(in srgb, var(--night) 78%, transparent);
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-pill);
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.space-pictures__transfer:hover {
+  color: var(--volt);
+  border-color: color-mix(in srgb, var(--volt) 55%, transparent);
 }
 
 .space-pictures__delete {

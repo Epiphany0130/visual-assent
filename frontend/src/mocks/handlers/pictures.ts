@@ -12,6 +12,7 @@ import type {
 import { mockPictures } from '../data/pictures'
 import { mockSpaces } from '../data/spaces'
 import { mockTags } from '../data/tags'
+import { resolvePicturePermissions } from '../permissions'
 import { getMockSession } from '../session'
 
 interface PictureListBody extends PictureQueryRequest {
@@ -76,6 +77,18 @@ function stringField(value: FormDataEntryValue | null | undefined): string | und
 
 function findSpace(spaceId?: string): SpaceVO | undefined {
   return spaceId ? mockSpaces.find((item) => item.id === spaceId) : undefined
+}
+
+/** 返回副本，避免把当前会话的权限写回共享 mock 数据。 */
+function withPermissions(picture: PictureVO): PictureVO {
+  return {
+    ...picture,
+    permissionList: resolvePicturePermissions(
+      picture,
+      getMockSession(),
+      findSpace(picture.spaceId)
+    )
+  }
 }
 
 /** 与真实后端一致：条数或容量已达上限时禁止继续上传。 */
@@ -214,7 +227,9 @@ export const pictureHandlers = [
       current,
       pageSize,
       total: filtered.length,
-      records: filtered.slice((current - 1) * pageSize, current * pageSize)
+      records: filtered
+        .slice((current - 1) * pageSize, current * pageSize)
+        .map(withPermissions)
     }
     return ok(page)
   }),
@@ -224,7 +239,7 @@ export const pictureHandlers = [
     if (!id) return fail(40000, 'id 不能为空')
     const picture = mockPictures.find((item) => item.id === id)
     if (!picture) return fail(40400, '请求数据不存在')
-    return ok(picture)
+    return ok(withPermissions(picture))
   }),
 
   http.get('*/api/picture/tag_category', () => ok(mockTags)),
