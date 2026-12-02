@@ -324,3 +324,94 @@ describe('mock space member api', () => {
     expect(body.data[0]).not.toHaveProperty('userPassword')
   })
 })
+
+describe('mock space analysis api', () => {
+  async function login(account = 'demo'): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: account, userPassword: '12345678' })
+    })
+  }
+
+  async function post(
+    path: string,
+    body: unknown
+  ): Promise<{ code: number; message: string; data: unknown }> {
+    const res = await fetch(`http://localhost${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  it('requires a login before returning analysis data', async () => {
+    const body = await post('/api/space/analyze/usage', { spaceId: 's01' })
+
+    expect(body.code).toBe(40100)
+  })
+
+  it('returns usage, category, tag and size aggregations for a space', async () => {
+    await login()
+
+    const usage = await post('/api/space/analyze/usage', { spaceId: 's01' })
+    expect(usage.code).toBe(0)
+    expect(usage.data).toMatchObject({
+      usedCount: 1,
+      maxCount: 100,
+      usedSize: 860_864,
+      maxSize: 104_857_600
+    })
+
+    const category = await post('/api/space/analyze/category', { spaceId: 's01' })
+    expect(category.code).toBe(0)
+    const categoryData = category.data as Array<{ category: string; count: number }>
+    expect(categoryData).toEqual([{ category: '表情包', count: 1, totalSize: 860_864 }])
+
+    const tag = await post('/api/space/analyze/tag', { spaceId: 's01' })
+    expect(tag.code).toBe(0)
+    const tagData = tag.data as Array<{ tag: string; count: number }>
+    expect(tagData.map((item) => item.tag).sort()).toEqual(['创意', '校园', '生活'].sort())
+    expect(tagData.every((item) => item.count >= 1)).toBe(true)
+
+    const size = await post('/api/space/analyze/size', { spaceId: 's01' })
+    expect(size.code).toBe(0)
+    expect(size.data).toEqual([{ sizeRange: '0-1MB', count: 1 }])
+  })
+
+  it('groups upload activity by day, week and month', async () => {
+    await login()
+
+    const day = await post('/api/space/analyze/user', {
+      spaceId: 's01',
+      timeDimension: 'day'
+    })
+    expect(day.code).toBe(0)
+    expect(day.data).toEqual([{ period: '2026-01-01', count: 1 }])
+
+    const week = await post('/api/space/analyze/user', {
+      spaceId: 's01',
+      timeDimension: 'week'
+    })
+    expect(week.code).toBe(0)
+    const weekData = week.data as Array<{ period: string; count: number }>
+    expect(weekData).toHaveLength(1)
+    expect(weekData[0].period).toMatch(/^2026-W\d{2}$/)
+    expect(weekData[0].count).toBe(1)
+
+    const month = await post('/api/space/analyze/user', {
+      spaceId: 's01',
+      timeDimension: 'month'
+    })
+    expect(month.data).toEqual([{ period: '2026-01', count: 1 }])
+  })
+
+  it('forbids analysis of a private space the caller cannot access', async () => {
+    await login()
+
+    const body = await post('/api/space/analyze/usage', { spaceId: 's05' })
+
+    expect(body.code).toBe(40300)
+  })
+})

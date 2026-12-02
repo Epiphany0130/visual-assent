@@ -1,19 +1,35 @@
 import { http, HttpResponse } from 'msw'
 import type {
+  CategoryAnalysis,
   Page,
+  SizeAnalysis,
   SpaceAddRequest,
+  SpaceAnalysisRequest,
   SpaceQueryRequest,
   SpaceRole,
   SpaceUserAddRequest,
   SpaceUserUpdateRequest,
-  SpaceVO
+  SpaceVO,
+  TagAnalysis,
+  TimeDimension,
+  UsageAnalysis,
+  UserAnalysis,
+  UserAnalysisRequest
 } from '@/api/types'
+import { mockPictures } from '../data/pictures'
 import { mockSpaceLevels, mockSpaceMembers, mockSpaces } from '../data/spaces'
 import { mockUsers, toUserVO } from '../data/users'
 import { getMockSession } from '../session'
 
 const MAX_PAGE_SIZE = 20
 const SPACE_ROLES: SpaceRole[] = ['viewer', 'editor', 'admin']
+const TIME_DIMENSIONS: TimeDimension[] = ['day', 'week', 'month']
+const SIZE_RANGES = [
+  { label: '0-1MB', limit: 1024 ** 2 },
+  { label: '1-5MB', limit: 5 * 1024 ** 2 },
+  { label: '5-10MB', limit: 10 * 1024 ** 2 },
+  { label: '10MB+', limit: Number.POSITIVE_INFINITY }
+]
 
 function ok<T>(data: T) {
   return HttpResponse.json({ code: 0, data, message: 'ok' })
@@ -46,6 +62,57 @@ function nextMemberId(): string {
     0
   )
   return `sm${String(max + 1).padStart(2, '0')}`
+}
+
+function canAccessSpace(spaceId: string, session: { id: string; userRole?: string }): boolean {
+  const space = mockSpaces.find((item) => item.id === spaceId)
+  if (!space) return false
+  if (session.userRole === 'admin' || space.userId === session.id) return true
+  return mockSpaceMembers.some(
+    (member) => member.spaceId === spaceId && member.userId === session.id
+  )
+}
+
+/** 分析接口统一鉴权；返回错误响应或 null。 */
+function guardAnalysis(body: SpaceAnalysisRequest) {
+  const session = getMockSession()
+  if (!session) return fail(40100, '未登录')
+  if (!body.spaceId && !body.queryPublic && !body.queryAll) {
+    return fail(40000, 'spaceId 不能为空')
+  }
+  if (body.spaceId && !canAccessSpace(body.spaceId, session)) {
+    return fail(40300, '无权访问该空间')
+  }
+  return null
+}
+
+function analysisPictures(body: SpaceAnalysisRequest): typeof mockPictures {
+  if (body.queryAll) return mockPictures
+  if (body.queryPublic) return mockPictures.filter((picture) => !picture.spaceId)
+  if (!body.spaceId) return []
+  return mockPictures.filter((picture) => picture.spaceId === body.spaceId)
+}
+
+function ratioOf(used: number, max: number): number {
+  return max > 0 ? used / max : 0
+}
+
+function weekKeyOf(date: Date): string {
+  const target = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  )
+  const dayNumber = target.getUTCDay() || 7
+  target.setUTCDate(target.getUTCDate() + 4 - dayNumber)
+  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1))
+  const week = Math.ceil(((target.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7)
+  return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+
+function periodKeyOf(iso: string, dimension: TimeDimension): string {
+  const date = new Date(iso)
+  if (dimension === 'month') return date.toISOString().slice(0, 7)
+  if (dimension === 'week') return weekKeyOf(date)
+  return date.toISOString().slice(0, 10)
 }
 
 export const spaceHandlers = [
@@ -231,6 +298,94 @@ export const spaceHandlers = [
       })
     }
     return ok(id)
+  }),
+
+  http.post('*/api/space/analyze/usage', async ({ request }) => {
+    const body = (await request.json()) as SpaceAnalysisRequest
+    const denied = guardAnalysis(body)
+    if (denied) return denied
+    const pictures = analysisPictures(body)
+    const space = mockSpaces.find((item) => item.id === body.spaceId)
+    const usedSize = pictures.reduce((sum, picture) => sum + (picture.picSize ?? 0), 0)
+    const usedCount = pictures.length
+    const maxSize = space?.maxSize ?? usedSize
+    const maxCount = space?.maxCount ?? usedCount
+    const usage: UsageAnalysis = {
+      usedSize,
+      maxSize,
+      sizeUsageRatio: ratioOf(usedSize, maxSize),
+      usedCount,
+      maxCount,
+      countUsageRatio: ratioOf(usedCount, maxCount)
+    }
+    return ok(usage)
+  }),
+
+  http.post('*/api/space/analyze/category', async ({ request }) => {
+    const body = (await request.json()) as SpaceAnalysisRequest
+    const denied = guardAnalysis(body)
+    if (denied) return denied
+    const grouped = new Map<string, CategoryAnalysis>()
+    for (const picture of analysisPictures(body)) {
+      const category = picture.category || '未分类'
+      const entry = grouped.get(category) ?? { category, count: 0, totalSize: 0 }
+      entry.count += 1
+      entry.totalSize += picture.picSize ?? 0
+      grouped.set(category, entry)
+    }
+    return ok([...grouped.values()].sort((a, b) => b.count - a.count))
+  }),
+
+  http.post('*/api/space/analyze/tag', async ({ request }) => {
+    const body = (await request.json()) as SpaceAnalysisRequest
+    const denied = guardAnalysis(body)
+    if (denied) return denied
+    const grouped = new Map<string, TagAnalysis>()
+    for (const picture of analysisPictures(body)) {
+      for (const tag of picture.tags ?? []) {
+        const entry = grouped.get(tag) ?? { tag, count: 0 }
+        entry.count += 1
+        grouped.set(tag, entry)
+      }
+    }
+    return ok([...grouped.values()].sort((a, b) => b.count - a.count))
+  }),
+
+  http.post('*/api/space/analyze/size', async ({ request }) => {
+    const body = (await request.json()) as SpaceAnalysisRequest
+    const denied = guardAnalysis(body)
+    if (denied) return denied
+    const buckets: SizeAnalysis[] = SIZE_RANGES.map((range) => ({
+      sizeRange: range.label,
+      count: 0
+    }))
+    for (const picture of analysisPictures(body)) {
+      const size = picture.picSize ?? 0
+      const index = SIZE_RANGES.findIndex((range) => size < range.limit)
+      const target = index < 0 ? buckets.length - 1 : index
+      buckets[target].count += 1
+    }
+    return ok(buckets.filter((bucket) => bucket.count > 0))
+  }),
+
+  http.post('*/api/space/analyze/user', async ({ request }) => {
+    const body = (await request.json()) as UserAnalysisRequest
+    const denied = guardAnalysis(body)
+    if (denied) return denied
+    const dimension =
+      body.timeDimension && TIME_DIMENSIONS.includes(body.timeDimension)
+        ? body.timeDimension
+        : 'day'
+    const grouped = new Map<string, UserAnalysis>()
+    for (const picture of analysisPictures(body)) {
+      if (!picture.createTime) continue
+      if (body.userId && picture.userId !== body.userId) continue
+      const period = periodKeyOf(picture.createTime, dimension)
+      const entry = grouped.get(period) ?? { period, count: 0 }
+      entry.count += 1
+      grouped.set(period, entry)
+    }
+    return ok([...grouped.values()].sort((a, b) => a.period.localeCompare(b.period)))
   }),
 
   http.get('*/api/space/list/level', () => ok(mockSpaceLevels))

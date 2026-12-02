@@ -209,3 +209,54 @@ export interface LogAddRequest {
   targetName?: string
   spaceId?: string
 }
+
+/** 空间分析通用请求；`spaceId` 保持字符串长整型。 */
+export interface SpaceAnalysisRequest {
+  spaceId: string
+  queryPublic?: boolean
+  queryAll?: boolean
+}
+
+/** 上传行为时间维度。 */
+export type TimeDimension = 'day' | 'week' | 'month'
+
+/** 用户上传行为分析请求。 */
+export interface UserAnalysisRequest extends SpaceAnalysisRequest {
+  userId?: string
+  timeDimension?: TimeDimension
+}
+
+/** 空间使用状态。 */
+export interface UsageAnalysis {
+  usedSize: number
+  maxSize: number
+  sizeUsageRatio: number
+  usedCount: number
+  maxCount: number
+  countUsageRatio: number
+}
+
+/** 图片分类分析。 */
+export interface CategoryAnalysis {
+  category: string
+  count: number
+  totalSize: number
+}
+
+/** 图片标签分析。 */
+export interface TagAnalysis {
+  tag: string
+  count: number
+}
+
+/** 图片大小分布分析。 */
+export interface SizeAnalysis {
+  sizeRange: string
+  count: number
+}
+
+/** 用户上传行为分析。 */
+export interface UserAnalysis {
+  period: string
+  count: number
+}

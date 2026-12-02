@@ -6,6 +6,7 @@ import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
 import { spaceApi, spaceUserApi } from '@/api/spaces'
 import { userApi } from '@/api/users'
 import { pictureApi } from '@/api/pictures'
+import { analyzeApi } from '@/api/analyze'
 import type { PictureVO, SpaceUserVO, SpaceVO } from '@/api/types'
 
 vi.mock('@/api/spaces', () => ({
@@ -16,6 +17,19 @@ vi.mock('@/api/spaces', () => ({
     edit: vi.fn(),
     remove: vi.fn()
   }
+}))
+vi.mock('@/api/analyze', () => ({
+  analyzeApi: {
+    usage: vi.fn(),
+    category: vi.fn(),
+    tag: vi.fn(),
+    size: vi.fn(),
+    user: vi.fn()
+  }
+}))
+vi.mock('@/utils/charts', () => ({
+  createChart: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn() })),
+  disposeChart: vi.fn()
 }))
 vi.mock('@/api/users', () => ({
   userApi: { search: vi.fn() }
@@ -113,6 +127,20 @@ beforeEach(() => {
   vi.mocked(spaceUserApi.edit).mockResolvedValue(true)
   vi.mocked(spaceUserApi.remove).mockResolvedValue(true)
   vi.mocked(userApi.search).mockResolvedValue([])
+  vi.mocked(analyzeApi.usage).mockResolvedValue({
+    usedSize: 420_000,
+    maxSize: 104_857_600,
+    sizeUsageRatio: 0.004,
+    usedCount: 1,
+    maxCount: 100,
+    countUsageRatio: 0.01
+  })
+  vi.mocked(analyzeApi.category).mockResolvedValue([
+    { category: '建筑', count: 1, totalSize: 420_000 }
+  ])
+  vi.mocked(analyzeApi.tag).mockResolvedValue([{ tag: '暖橙', count: 1 }])
+  vi.mocked(analyzeApi.size).mockResolvedValue([{ sizeRange: '0-1MB', count: 1 }])
+  vi.mocked(analyzeApi.user).mockResolvedValue([{ period: '2026-01-01', count: 1 }])
 })
 
 describe('SpaceDetailView', () => {
@@ -171,13 +199,17 @@ describe('SpaceDetailView', () => {
     expect(wrapper.find('[data-test="space-tab-placeholder"]').exists()).toBe(false)
   })
 
-  it('renders a P1 placeholder for the analysis tab', async () => {
+  it('renders the analysis tab with five data blocks', async () => {
     const wrapper = await mountDetail(OWNER_PERMISSIONS)
 
     await wrapper.get('[data-test="space-tab-analysis"]').trigger('click')
+    await vi.dynamicImportSettled()
     await flushPromises()
-    expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain('空间分析建设中')
-    expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain('P1')
+
+    expect(wrapper.find('[data-test="space-analysis"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-test="chart-title"]')).toHaveLength(5)
+    expect(analyzeApi.usage).toHaveBeenCalledWith({ spaceId: 's01' })
+    expect(wrapper.find('[data-test="space-tab-placeholder"]').exists()).toBe(false)
   })
 
   it('renders the upload tab instead of a placeholder and reloads the space after upload', async () => {

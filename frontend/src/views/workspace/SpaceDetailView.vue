@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { spaceApi } from '@/api/spaces'
 import type { SpaceVO } from '@/api/types'
@@ -27,10 +27,10 @@ const TAB_DEFS: TabDef[] = [
   { key: 'analysis', label: '分析', permission: 'picture:view' }
 ]
 
-const ANALYSIS_PLACEHOLDER = {
-  title: '空间分析建设中',
-  description: 'P1 后续任务接入：用量趋势与图片分类分析。'
-}
+/** ECharts 只在分析 tab 打开时才加载。 */
+const SpaceAnalysisTab = defineAsyncComponent(
+  () => import('@/components/workspace/SpaceAnalysisTab.vue')
+)
 
 const route = useRoute()
 
@@ -46,9 +46,6 @@ const spaceId = computed(() => String(route.params.id ?? ''))
 const canViewPictures = computed(() => hasPermission(space.value?.permissionList, 'picture:view'))
 const visibleTabs = computed(() =>
   TAB_DEFS.filter((tab) => hasPermission(space.value?.permissionList, tab.permission))
-)
-const placeholder = computed(() =>
-  activeTab.value === 'analysis' ? ANALYSIS_PLACEHOLDER : null
 )
 
 watch(visibleTabs, (tabs) => {
@@ -178,16 +175,10 @@ onBeforeUnmount(() => {
             :space-id="spaceId"
             :permissions="space.permissionList"
           />
-          <div
-            v-else-if="placeholder"
-            class="space-detail__placeholder"
-            data-test="space-tab-placeholder"
-          >
-            <AppEmpty
-              :title="placeholder.title"
-              :description="placeholder.description"
-            />
-          </div>
+          <SpaceAnalysisTab
+            v-else-if="activeTab === 'analysis'"
+            :space-id="spaceId"
+          />
         </div>
       </template>
     </template>
@@ -249,10 +240,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  width: 100%;
-}
-
-.space-detail__placeholder {
   width: 100%;
 }
 </style>
