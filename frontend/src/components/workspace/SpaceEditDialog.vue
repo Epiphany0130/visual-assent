@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { spaceApi } from '@/api/spaces'
 import type { SpaceVO } from '@/api/types'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 const props = defineProps<{ open: boolean; space: SpaceVO }>()
 
@@ -14,10 +15,13 @@ const formError = ref('')
 const submitting = ref(false)
 const panel = ref<HTMLElement | null>(null)
 const nameInput = ref<HTMLInputElement | null>(null)
-let previouslyFocused: HTMLElement | null = null
 
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+useFocusTrap({
+  panel,
+  open: () => props.open,
+  onEscape: close,
+  initialFocus: () => nameInput.value
+})
 
 function resetForm(): void {
   name.value = props.space.spaceName
@@ -34,34 +38,6 @@ function validate(): boolean {
 function close(): void {
   if (submitting.value) return
   emit('close')
-}
-
-function focusables(): HTMLElement[] {
-  return Array.from(panel.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
-}
-
-/** 打开时聚焦名称输入；Escape 关闭；Tab / Shift+Tab 只在弹窗内循环。 */
-function handleKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    close()
-    return
-  }
-  if (event.key !== 'Tab' || !props.open) return
-
-  // 自己驱动焦点顺序：macOS WebKit 默认 Tab 会跳过按钮，交给浏览器会跑出弹窗。
-  const items = focusables()
-  event.preventDefault()
-  if (items.length === 0) {
-    panel.value?.focus()
-    return
-  }
-  const active = document.activeElement as HTMLElement | null
-  const index = active ? items.indexOf(active) : -1
-  const next = event.shiftKey
-    ? items[index <= 0 ? items.length - 1 : index - 1]
-    : items[index === -1 || index === items.length - 1 ? 0 : index + 1]
-  next.focus()
 }
 
 async function submit(): Promise<void> {
@@ -86,24 +62,11 @@ async function submit(): Promise<void> {
 
 watch(
   () => props.open,
-  async (open) => {
-    if (!open) {
-      document.removeEventListener('keydown', handleKeydown)
-      previouslyFocused?.focus()
-      previouslyFocused = null
-      return
-    }
-    resetForm()
-    previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-    document.addEventListener('keydown', handleKeydown)
-    await nextTick()
-    nameInput.value?.focus()
+  (open) => {
+    if (open) resetForm()
   },
   { immediate: true }
 )
-
-onBeforeUnmount(() => document.removeEventListener('keydown', handleKeydown))
 </script>
 
 <template>

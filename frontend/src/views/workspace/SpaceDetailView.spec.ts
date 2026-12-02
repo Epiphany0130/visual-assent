@@ -92,14 +92,17 @@ const member: SpaceUserVO = {
 
 async function mountDetail(
   permissionList: string[] = OWNER_PERMISSIONS,
-  overrides: Partial<SpaceVO> = {}
+  overrides: Partial<SpaceVO> = {},
+  signedIn = true
 ) {
   vi.mocked(spaceApi.getVO).mockResolvedValue({ ...space, ...overrides, permissionList })
   const pinia = createTestingPinia({ stubActions: false })
   setActivePinia(pinia)
   const user = useUserStore()
-  user.user = { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者', userRole: 'user' }
-  user.initialized = true
+  if (signedIn) {
+    user.user = { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者', userRole: 'user' }
+    user.initialized = true
+  }
 
   const router = createRouter({
     history: createMemoryHistory(),
@@ -269,6 +272,14 @@ describe('SpaceDetailView', () => {
   it('hides edit and delete actions from a non-owner member', async () => {
     const wrapper = await mountDetail(EDITOR_PERMISSIONS, { userId: 'u02' })
 
+    expect(wrapper.find('[data-test="space-edit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="space-delete"]').exists()).toBe(false)
+  })
+
+  it('hides edit and delete actions when no session and no space owner are known', async () => {
+    const wrapper = await mountDetail(VIEWER_PERMISSIONS, { userId: undefined }, false)
+
+    expect(useUserStore().user).toBeNull()
     expect(wrapper.find('[data-test="space-edit"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="space-delete"]').exists()).toBe(false)
   })

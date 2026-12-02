@@ -53,11 +53,13 @@ let requestId = 0
 
 const spaceId = computed(() => String(route.params.id ?? ''))
 const canViewPictures = computed(() => hasPermission(space.value?.permissionList, 'picture:view'))
-const isOwnerOrAdmin = computed(
-  () =>
-    space.value?.userId === store.user?.id ||
+const isOwnerOrAdmin = computed(() => {
+  const ownerId = space.value?.userId
+  return (
+    (ownerId != null && ownerId === store.user?.id) ||
     (space.value?.permissionList?.includes('spaceUser:manage') ?? false)
-)
+  )
+})
 const visibleTabs = computed(() =>
   TAB_DEFS.filter((tab) => hasPermission(space.value?.permissionList, tab.permission))
 )
