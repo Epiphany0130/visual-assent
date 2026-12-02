@@ -616,3 +616,98 @@ describe('mock picture admin api', () => {
     expect(created.every((picture) => picture.userId === 'u03')).toBe(true)
   })
 })
+
+describe('mock admin space api', () => {
+  let baseSpaces: SpaceVO[]
+  let basePictures: PictureVO[]
+  let baseMembers: SpaceUserVO[]
+
+  beforeEach(() => {
+    baseSpaces = mockSpaces.map((space) => ({ ...space }))
+    basePictures = [...mockPictures]
+    baseMembers = mockSpaceMembers.map((member) => ({ ...member }))
+  })
+
+  afterEach(() => {
+    mockSpaces.splice(0, mockSpaces.length, ...baseSpaces)
+    mockPictures.splice(0, mockPictures.length, ...basePictures)
+    mockSpaceMembers.splice(0, mockSpaceMembers.length, ...baseMembers)
+  })
+
+  async function loginAdmin(): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: 'admin', userPassword: '12345678' })
+    })
+  }
+
+  async function postAdminSpace(path: string, payload: unknown) {
+    const res = await fetch(`http://localhost/api${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+    return res.json()
+  }
+
+  async function listSpaces(query: Record<string, unknown>) {
+    return postAdminSpace('/space/list/page', { current: 1, pageSize: 10, ...query })
+  }
+
+  it('filters admin spaces by owner, level, type, id and name', async () => {
+    await loginAdmin()
+
+    const byOwnerLevel = await listSpaces({ userId: 'u02', spaceLevel: 1, spaceType: 1 })
+    expect(byOwnerLevel.code).toBe(0)
+    expect(byOwnerLevel.data.records.map((space: SpaceVO) => space.id)).toEqual(['s02'])
+
+    const byId = await listSpaces({ id: 's03' })
+    expect(byId.data.records.map((space: SpaceVO) => space.id)).toEqual(['s03'])
+
+    const byName = await listSpaces({ spaceName: '品牌' })
+    expect(byName.data.records.map((space: SpaceVO) => space.id)).toEqual(['s03'])
+  })
+
+  it('persists admin quota and level updates', async () => {
+    await loginAdmin()
+
+    const updated = await postAdminSpace('/space/update', {
+      id: 's02',
+      spaceName: 'Team 协作空间（改）',
+      spaceDesc: '更新后的描述',
+      spaceLevel: 2,
+      maxSize: 536_870_912,
+      maxCount: 2000
+    })
+    expect(updated.code).toBe(0)
+
+    const after = await listSpaces({ id: 's02' })
+    expect(after.data.records[0]).toMatchObject({
+      spaceName: 'Team 协作空间（改）',
+      spaceDesc: '更新后的描述',
+      spaceLevel: 2,
+      maxSize: 536_870_912,
+      maxCount: 2000
+    })
+  })
+
+  it('cascades space deletion to its pictures and members', async () => {
+    await loginAdmin()
+
+    expect(mockPictures.some((picture) => picture.spaceId === 's02')).toBe(true)
+    expect(mockSpaceMembers.some((member) => member.spaceId === 's02')).toBe(true)
+
+    const res = await fetch('http://localhost/api/space/delete', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 's02' })
+    })
+    const body = await res.json()
+    expect(body.code).toBe(0)
+
+    expect(mockSpaces.some((space) => space.id === 's02')).toBe(false)
+    expect(mockPictures.some((picture) => picture.spaceId === 's02')).toBe(false)
+    expect(mockSpaceMembers.some((member) => member.spaceId === 's02')).toBe(false)
+  })
+})

@@ -206,6 +206,16 @@ export interface SpaceUpdateRequest {
   spaceDesc?: string
 }
 
+/** 管理员修改空间：可同时调整等级与额度。 */
+export interface SpaceAdminUpdateRequest {
+  id: string
+  spaceName?: string
+  spaceDesc?: string
+  spaceLevel?: number
+  maxSize?: number
+  maxCount?: number
+}
+
 export interface LevelInfo {
   value: number
   text: string

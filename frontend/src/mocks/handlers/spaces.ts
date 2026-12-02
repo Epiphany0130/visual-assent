@@ -4,10 +4,10 @@ import type {
   Page,
   SizeAnalysis,
   SpaceAddRequest,
+  SpaceAdminUpdateRequest,
   SpaceAnalysisRequest,
   SpaceQueryRequest,
   SpaceRole,
-  SpaceUpdateRequest,
   SpaceUserAddRequest,
   SpaceUserUpdateRequest,
   SpaceVO,
@@ -38,6 +38,11 @@ function ok<T>(data: T) {
 
 function fail(code: number, message: string) {
   return HttpResponse.json({ code, data: null, message })
+}
+
+function adminSession() {
+  const session = getMockSession()
+  return session?.userRole === 'admin' ? session : null
 }
 
 function canManageSpace(spaceId: string, session: { id: string; userRole?: string }): boolean {
@@ -147,6 +152,29 @@ export const spaceHandlers = [
       : ['picture:view']
 
     return ok({ ...space, permissionList })
+  }),
+
+  http.post('*/api/space/list/page', async ({ request }) => {
+    if (!adminSession()) return fail(40100, '无权限')
+    const body = (await request.json()) as SpaceQueryRequest
+    const current = Math.max(1, Number(body.current) || 1)
+    const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(body.pageSize) || MAX_PAGE_SIZE))
+    const keyword = body.spaceName?.trim().toLowerCase()
+    const filtered = mockSpaces.filter((space) => {
+      if (body.id && space.id !== body.id) return false
+      if (body.userId && space.userId !== body.userId) return false
+      if (keyword && !space.spaceName.toLowerCase().includes(keyword)) return false
+      if (body.spaceLevel !== undefined && Number(body.spaceLevel) !== space.spaceLevel) return false
+      if (body.spaceType !== undefined && Number(body.spaceType) !== space.spaceType) return false
+      return true
+    })
+    const page: Page<SpaceVO> = {
+      current,
+      pageSize,
+      total: filtered.length,
+      records: filtered.slice((current - 1) * pageSize, current * pageSize)
+    }
+    return ok(page)
   }),
 
   http.post('*/api/space/list/page/vo', async ({ request }) => {
@@ -313,11 +341,33 @@ export const spaceHandlers = [
   http.post('*/api/space/update', async ({ request }) => {
     const session = getMockSession()
     if (!session) return fail(40100, '未登录')
-    const body = (await request.json()) as SpaceUpdateRequest
+    const body = (await request.json()) as SpaceAdminUpdateRequest
     if (!body.id) return fail(40000, '空间 id 不能为空')
     const space = mockSpaces.find((item) => item.id === body.id)
     if (!space) return fail(40400, '空间不存在')
     if (!canManageSpace(space.id, session)) return fail(40300, '无权修改该空间')
+
+    // 等级与额度属于管理员字段，普通 owner 只能改名称与描述。
+    const wantsAdminFields =
+      body.spaceLevel !== undefined || body.maxSize !== undefined || body.maxCount !== undefined
+    if (wantsAdminFields && session.userRole !== 'admin') {
+      return fail(40300, '无权修改空间额度')
+    }
+    if (body.spaceLevel !== undefined) {
+      const level = mockSpaceLevels.find((item) => item.value === Number(body.spaceLevel))
+      if (!level) return fail(40000, '空间级别不存在')
+      space.spaceLevel = level.value
+    }
+    if (body.maxSize !== undefined) {
+      const maxSize = Number(body.maxSize)
+      if (!Number.isFinite(maxSize) || maxSize < 0) return fail(40000, '最大容量不合法')
+      space.maxSize = Math.round(maxSize)
+    }
+    if (body.maxCount !== undefined) {
+      const maxCount = Number(body.maxCount)
+      if (!Number.isFinite(maxCount) || maxCount < 0) return fail(40000, '最大数量不合法')
+      space.maxCount = Math.floor(maxCount)
+    }
 
     const spaceName = body.spaceName?.trim()
     if (spaceName !== undefined) {

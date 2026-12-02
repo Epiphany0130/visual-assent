@@ -4,6 +4,7 @@ import type {
   LevelInfo,
   Page,
   SpaceAddRequest,
+  SpaceAdminUpdateRequest,
   SpaceQueryRequest,
   SpaceUpdateRequest,
   SpaceUserAddRequest,
@@ -22,11 +23,26 @@ export const spaceApi = {
     return normalizePage(raw)
   },
 
+  /** 管理后台空间分页：支持按 id / owner / 名称 / 等级 / 类型筛选。 */
+  async adminListPage(query: SpaceQueryRequest): Promise<Page<SpaceVO>> {
+    const raw = await request<RawPage<SpaceVO>>({
+      url: '/space/list/page',
+      method: 'post',
+      data: { ...query, pageSize: clampPageSize(query.pageSize) }
+    })
+    return normalizePage(raw)
+  },
+
   add(payload: SpaceAddRequest): Promise<string> {
     return request<string>({ url: '/space/add', method: 'post', data: payload })
   },
 
   update(payload: SpaceUpdateRequest): Promise<boolean> {
+    return request<boolean>({ url: '/space/update', method: 'post', data: payload })
+  },
+
+  /** 管理员更新空间信息、等级与额度。 */
+  adminUpdate(payload: SpaceAdminUpdateRequest): Promise<boolean> {
     return request<boolean>({ url: '/space/update', method: 'post', data: payload })
   },
 
