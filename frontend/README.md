@@ -95,6 +95,9 @@ E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。P
 | AI 无取消接口、无服务端历史 | 不提供取消；历史只存 localStorage |
 | 分析接口权限/字段文档与实现可能不一致 | 按 `backend/API.md` 第 9 章字段实现，6.2 契约对照时复核 |
 | 批量上传无逐项进度/错误响应 | 前端按单文件调用 `/picture/upload/batch/files`，自行实现并发与逐项状态 |
+| 无普通用户个人流转历史接口 | 用户侧只在本地记住最近一次流转记录 ID 并查询单条状态，不提供历史列表 |
+| 协作 WebSocket 仅本地 Mock 演示 | 房间、编辑锁与动作同步由 MSW `ws` 驱动；真实后端恢复后需在真接口模式复核握手与消息格式 |
+| 管理端部分筛选依赖 Mock 行为 | 图片/空间/日志/流转的多条件筛选按 `backend/API.md` 请求，若后端实现缺失以 Mock 结果为准 |
 
 另有权限键文档漂移：`backend/API.md` 仍写作大写 `PICTURE_VIEW` 等，前端以后端实际的小写冒号式键（如 `picture:view`、`picture:edit`）为准，文档待修正。
 
