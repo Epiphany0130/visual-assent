@@ -488,5 +488,16 @@ export const spaceHandlers = [
     return ok([...grouped.values()].sort((a, b) => a.period.localeCompare(b.period)))
   }),
 
+  http.post('*/api/space/analyze/rank', async ({ request }) => {
+    if (!adminSession()) return fail(40100, '无权限')
+    const body = (await request.json()) as { topN?: number }
+    const topN = Number(body.topN)
+    if (!Number.isFinite(topN) || topN <= 0) return fail(40000, 'topN 不合法')
+    const ranked = [...mockSpaces]
+      .sort((a, b) => (b.totalSize ?? 0) - (a.totalSize ?? 0))
+      .slice(0, Math.floor(topN))
+    return ok(ranked)
+  }),
+
   http.get('*/api/space/list/level', () => ok(mockSpaceLevels))
 ]

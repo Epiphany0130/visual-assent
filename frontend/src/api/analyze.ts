@@ -5,6 +5,7 @@ import type {
   SpaceAnalysisRequest,
   TagAnalysis,
   UsageAnalysis,
+  SpaceVO,
   UserAnalysis,
   UserAnalysisRequest
 } from './types'
@@ -48,6 +49,14 @@ export const analyzeApi = {
       url: '/space/analyze/user',
       method: 'post',
       data: payload
+    })
+  },
+
+  rank(topN: number): Promise<SpaceVO[]> {
+    return request<SpaceVO[]>({
+      url: '/space/analyze/rank',
+      method: 'post',
+      data: { topN }
     })
   }
 }

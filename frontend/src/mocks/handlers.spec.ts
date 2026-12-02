@@ -415,6 +415,32 @@ describe('mock space analysis api', () => {
 
     expect(body.code).toBe(40300)
   })
+
+  it('ranks spaces by totalSize descending and caps the result at topN', async () => {
+    await login('admin')
+
+    const body = await post('/api/space/analyze/rank', { topN: 3 })
+
+    expect(body.code).toBe(0)
+    const ranked = body.data as SpaceVO[]
+    const expected = [...mockSpaces]
+      .sort((a, b) => (b.totalSize ?? 0) - (a.totalSize ?? 0))
+      .slice(0, 3)
+      .map((space) => space.id)
+    expect(ranked).toHaveLength(3)
+    expect(ranked.map((space) => space.id)).toEqual(expected)
+    for (let i = 1; i < ranked.length; i += 1) {
+      expect(ranked[i - 1].totalSize ?? 0).toBeGreaterThanOrEqual(ranked[i].totalSize ?? 0)
+    }
+  })
+
+  it('rejects the global rank for non-admin callers', async () => {
+    await login()
+
+    const body = await post('/api/space/analyze/rank', { topN: 5 })
+
+    expect(body.code).toBe(40100)
+  })
 })
 
 describe('mock space update and delete api', () => {
