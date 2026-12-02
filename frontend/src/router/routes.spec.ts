@@ -43,4 +43,10 @@ describe('workspace and admin routes', () => {
     expect(route?.meta?.requiresAdmin).toBe(true)
     expect(route?.meta?.title).toBe('用户管理')
   })
+
+  it('exposes the ai generation page behind auth', () => {
+    const route = findRoute(createRoutes(true), 'ai')
+    expect(route?.meta?.requiresAuth).toBe(true)
+    expect(route?.meta?.title).toBe('AI 生图')
+  })
 })

@@ -72,6 +72,18 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
       ]
     },
     {
+      path: '/ai',
+      component: () => import('@/layouts/WorkspaceLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'ai',
+          component: () => import('@/views/workspace/AiGenerateView.vue'),
+          meta: { requiresAuth: true, title: 'AI 生图' }
+        }
+      ]
+    },
+    {
       // P2 管理后台目前只开放用户中心；其余入口在侧边栏标记为 P2。
       path: '/admin',
       name: 'admin',

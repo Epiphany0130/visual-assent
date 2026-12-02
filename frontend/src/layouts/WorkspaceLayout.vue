@@ -34,6 +34,12 @@ import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
         >
           图库
         </RouterLink>
+        <RouterLink
+          class="workspace-sidebar__link"
+          to="/ai"
+        >
+          AI 生图
+        </RouterLink>
       </nav>
     </aside>
 

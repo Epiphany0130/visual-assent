@@ -267,3 +267,32 @@ export interface UserAnalysis {
   period: string
   count: number
 }
+
+/** AI 生图任务状态：0 待生成、1 生成中、2 成功、3 失败。 */
+export interface AiTaskStatus {
+  taskId: string
+  status: 0 | 1 | 2 | 3
+  imageUrl?: string
+  pictureId?: string
+  errorMsg?: string
+}
+
+/** AI 生图提交参数。 */
+export interface AiGenerateRequest {
+  prompt: string
+  width: number
+  height: number
+}
+
+/** 本地保存的 AI 生图历史记录。 */
+export interface AiHistoryItem {
+  taskId: string
+  prompt: string
+  width: number
+  height: number
+  status: 0 | 1 | 2 | 3
+  imageUrl?: string
+  pictureId?: string
+  errorMsg?: string
+  createTime: string
+}
