@@ -10,7 +10,9 @@ const SMALL_PNG = Buffer.from(
 /**
  * P1 集成验收：demo 登录 → 私人空间 → 图片 → 上传 → 成员邀请 → 分析 → AI 生图。
  * mock 账号 demo / 12345678；状态保存在 MSW 内存中，因此断言均使用相对值。
+ * P1 验收只覆盖桌面端，run 全量 e2e 时在 mobile/WebKit 项目跳过。
  */
+test.skip(({ isMobile }) => isMobile, 'P1 验收只覆盖桌面端')
 test('p1: space tabs, upload, member invite, analysis and ai generation', async ({ page }) => {
   const runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const projectName = `P1-${runId}`
@@ -81,11 +83,11 @@ test('p1: space tabs, upload, member invite, analysis and ai generation', async 
 
   // 5. 分析 tab：五类图表标题齐全。
   await page.locator('[data-test="space-tab-analysis"]').click()
-  await expect(page.locator('[data-test="space-analysis"]')).toBeVisible()
-  const chartTitles = page.locator('[data-test="chart-title"]')
-  await expect(chartTitles).toHaveCount(5)
+  const analysis = page.locator('[data-test="space-analysis"]')
+  await expect(analysis).toBeVisible()
+  await expect(analysis.locator('[data-test="chart-title"]')).toHaveCount(5)
   for (const title of ['空间用量', '图片分类', '标签分布', '图片大小', '上传行为']) {
-    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    await expect(analysis.getByRole('heading', { name: title, exact: true })).toBeVisible()
   }
 
   // 6. AI 页：提交唯一 prompt，等待轮询到达成功并确认已入库公共图库。

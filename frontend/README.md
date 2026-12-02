@@ -51,7 +51,7 @@ pnpm test:e2e    # Playwright
 
 E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。Playwright 覆盖 P0 主路径（首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间 → 空间详情）、个人空间图片入口、admin 用户中心编辑，以及 390px 无横向滚动、reduced-motion 静态章节和键盘焦点可见性。P1 验收脚本为 `tests/e2e/p1.spec.ts`，运行 `pnpm test:e2e tests/e2e/p1.spec.ts --project=desktop`。
 
-如果默认 Playwright 缓存不可写、装不上 Chromium，`playwright.config.ts` 会让 desktop 项目自动回退到系统 Google Chrome；mobile/WebKit 仍使用 Playwright 浏览器。P1 脚本只跑 desktop 项目。
+如果默认 Playwright 缓存不可写、装不上 Chromium，`playwright.config.ts` 会让 desktop 项目自动回退到系统 Google Chrome；mobile/WebKit 仍使用 Playwright 浏览器。P1 脚本会跳过 mobile 项目，仅在 desktop 运行。
 
 ## P0 范围
 
@@ -95,5 +95,7 @@ E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。P
 | AI 无取消接口、无服务端历史 | 不提供取消；历史只存 localStorage |
 | 分析接口权限/字段文档与实现可能不一致 | 按 `backend/API.md` 第 9 章字段实现，6.2 契约对照时复核 |
 | 批量上传无逐项进度/错误响应 | 前端按单文件调用 `/picture/upload/batch/files`，自行实现并发与逐项状态 |
+
+另有权限键文档漂移：`backend/API.md` 仍写作大写 `PICTURE_VIEW` 等，前端以后端实际的小写冒号式键（如 `picture:view`、`picture:edit`）为准，文档待修正。
 
 真实后端目前不可达（`localhost:8123`），P0/P1 验收与 E2E 均在 mock 模式运行；后端恢复后需执行一次真接口契约对照，包括分页响应 `{ current, size, total, records }` 与字符串化 Long/计数的归一化。
