@@ -1,8 +1,15 @@
 import { http, HttpResponse } from 'msw'
-import type { Page, PictureQueryRequest, PictureVO } from '@/api/types'
+import type {
+  LoginUserVO,
+  Page,
+  PictureQueryRequest,
+  PictureVO,
+  SpaceVO
+} from '@/api/types'
 import { mockPictures } from '../data/pictures'
 import { mockSpaces } from '../data/spaces'
 import { mockTags } from '../data/tags'
+import { getMockSession } from '../session'
 
 interface PictureListBody extends PictureQueryRequest {
   sortField?: string
@@ -10,6 +17,7 @@ interface PictureListBody extends PictureQueryRequest {
 }
 
 const MAX_PAGE_SIZE = 20
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 const SIMILAR_PICTURE_IDS = ['p02', 'p05', 'p08', 'p11', 'p14']
 
 function ok<T>(data: T) {
@@ -42,6 +50,93 @@ function recalcSpaceUsage(spaceId?: string): void {
   const pictures = mockPictures.filter((item) => item.spaceId === spaceId)
   space.totalCount = pictures.length
   space.totalSize = pictures.reduce((sum, item) => sum + (item.picSize ?? 0), 0)
+}
+
+function isFileLike(value: unknown): value is File {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as File).arrayBuffer === 'function' &&
+    typeof (value as File).size === 'number'
+  )
+}
+
+function stringField(value: FormDataEntryValue | null | undefined): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function findSpace(spaceId?: string): SpaceVO | undefined {
+  return spaceId ? mockSpaces.find((item) => item.id === spaceId) : undefined
+}
+
+/** 与真实后端一致：条数或容量已达上限时禁止继续上传。 */
+function spaceQuotaError(space: SpaceVO | undefined) {
+  if (!space) return null
+  if ((space.totalCount ?? 0) >= (space.maxCount ?? Infinity)) {
+    return fail(40301, '空间额度已满')
+  }
+  if ((space.totalSize ?? 0) >= (space.maxSize ?? Infinity)) {
+    return fail(40301, '空间额度已满')
+  }
+  return null
+}
+
+function nextPictureId(): string {
+  const next =
+    mockPictures.reduce((max, picture) => {
+      const value = Number(picture.id.replace(/^p/, ''))
+      return Number.isFinite(value) ? Math.max(max, value) : max
+    }, 0) + 1
+  return `p${String(next).padStart(2, '0')}`
+}
+
+interface UploadSource {
+  name: string
+  size: number
+  url?: string
+}
+
+function buildUploadedPicture(
+  source: UploadSource,
+  spaceId: string | undefined,
+  name: string,
+  session: LoginUserVO
+): PictureVO {
+  const now = new Date().toISOString()
+  const extension = (source.name.split('.').pop() || 'jpg').toLowerCase()
+  return {
+    id: nextPictureId(),
+    url: source.url ?? `/mock/uploads/${source.name || `image.${extension}`}`,
+    name,
+    picSize: source.size,
+    picFormat: extension === 'jpeg' ? 'jpg' : extension,
+    userId: session.id,
+    spaceId,
+    reviewStatus: 1,
+    createTime: now,
+    editTime: now,
+    updateTime: now,
+    permissionList: []
+  }
+}
+
+function saveUploadedPicture(
+  source: UploadSource,
+  spaceId: string | undefined,
+  name: string,
+  session: LoginUserVO
+): PictureVO {
+  const picture = buildUploadedPicture(source, spaceId, name, session)
+  mockPictures.push(picture)
+  recalcSpaceUsage(spaceId)
+  return picture
+}
+
+function todayCountForUser(userId: string): number {
+  const today = new Date().toISOString().slice(0, 10)
+  return mockPictures.filter(
+    (picture) => picture.userId === userId && picture.createTime?.slice(0, 10) === today
+  ).length
 }
 
 function filterPictures(body: PictureListBody): PictureVO[] {
@@ -124,6 +219,72 @@ export const pictureHandlers = [
     const [removed] = mockPictures.splice(index, 1)
     recalcSpaceUsage(removed?.spaceId)
     return ok(true)
+  }),
+
+  http.post('*/api/picture/upload/url', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const body = (await request.json()) as {
+      fileUrl?: string
+      picName?: string
+      spaceId?: string | number
+    }
+    const fileUrl = body.fileUrl?.trim()
+    if (!fileUrl) return fail(40000, '文件地址不能为空')
+    const spaceId = body.spaceId === undefined ? undefined : String(body.spaceId)
+    const space = findSpace(spaceId)
+    if (spaceId && !space) return fail(40400, '空间不存在')
+    const quota = spaceQuotaError(space)
+    if (quota) return quota
+    const fileName = fileUrl.split('/').pop()?.split('?')[0] || 'url-image.jpg'
+    const picName = body.picName?.trim() || fileName
+    return ok(
+      saveUploadedPicture({ name: fileName, size: 0, url: fileUrl }, spaceId, picName, session)
+    )
+  }),
+
+  http.post('*/api/picture/upload/batch/files', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const form = await request.formData()
+    const spaceId = stringField(form.get('spaceId'))
+    const space = findSpace(spaceId)
+    if (spaceId && !space) return fail(40400, '空间不存在')
+    const quota = spaceQuotaError(space)
+    if (quota) return quota
+
+    const files = form.getAll('files').filter(isFileLike)
+    if (files.length === 0) return fail(40000, '上传文件不能为空')
+    if (files.some((file) => file.size === 0)) return fail(40000, '上传文件不能为空')
+    if (files.some((file) => file.size > MAX_UPLOAD_BYTES)) {
+      return fail(40000, '文件超过 10 MB')
+    }
+
+    const projectName = stringField(form.get('projectName')) ?? '未命名项目'
+    const dateStamp = new Date().toISOString().slice(0, 10)
+    const baseSequence = todayCountForUser(session.id)
+    const result = files.map((file, index) => {
+      const picName = `${projectName}_${session.userName}_${dateStamp}_${baseSequence + index + 1}`
+      return saveUploadedPicture(file, spaceId, picName, session)
+    })
+    return ok(result)
+  }),
+
+  http.post('*/api/picture/upload', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const form = await request.formData()
+    const spaceId = stringField(form.get('spaceId'))
+    const space = findSpace(spaceId)
+    if (spaceId && !space) return fail(40400, '空间不存在')
+    const quota = spaceQuotaError(space)
+    if (quota) return quota
+
+    const file = form.get('file')
+    if (!isFileLike(file) || file.size === 0) return fail(40000, '上传文件不能为空')
+    if (file.size > MAX_UPLOAD_BYTES) return fail(40000, '文件超过 10 MB')
+    const picName = stringField(form.get('picName')) ?? '上传图片'
+    return ok(saveUploadedPicture(file, spaceId, picName, session))
   }),
 
   http.post('*/api/picture/search/image', async ({ request }) => {

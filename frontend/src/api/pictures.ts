@@ -2,7 +2,9 @@ import { clampPageSize, request } from './client'
 import { normalizePage, type RawPage } from './page'
 import type {
   Page,
+  PictureBatchUploadRequest,
   PictureQueryRequest,
+  PictureUploadUrlRequest,
   PictureVO,
   TagCategory
 } from './types'
@@ -27,6 +29,22 @@ export const pictureApi = {
 
   tagCategory(): Promise<TagCategory> {
     return request<TagCategory>({ url: '/picture/tag_category', method: 'get' })
+  },
+
+  uploadByUrl(payload: PictureUploadUrlRequest): Promise<PictureVO> {
+    return request<PictureVO>({ url: '/picture/upload/url', method: 'post', data: payload })
+  },
+
+  uploadBatch(files: File[], payload: PictureBatchUploadRequest): Promise<PictureVO[]> {
+    const form = new FormData()
+    for (const file of files) form.append('files', file)
+    form.append('spaceId', payload.spaceId)
+    if (payload.projectName) form.append('projectName', payload.projectName)
+    return request<PictureVO[]>({
+      url: '/picture/upload/batch/files',
+      method: 'post',
+      data: form
+    })
   },
 
   searchImage(file: File, limit?: number, threshold?: number): Promise<PictureVO[]> {

@@ -8,6 +8,7 @@ import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import SpaceDetailHeader from '@/components/workspace/SpaceDetailHeader.vue'
 import SpacePicturesTab from '@/components/workspace/SpacePicturesTab.vue'
+import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
 import { hasPermission } from '@/utils/permission'
 
 type TabKey = 'pictures' | 'upload' | 'members' | 'analysis'
@@ -25,21 +26,16 @@ const TAB_DEFS: TabDef[] = [
   { key: 'analysis', label: '分析', permission: 'picture:view' }
 ]
 
-const PLACEHOLDER_COPY: Record<Exclude<TabKey, 'pictures'>, { title: string; description: string }> =
-  {
-    upload: {
-      title: '上传功能建设中',
-      description: 'P1 后续任务接入：单文件、URL 与批量上传。'
-    },
-    members: {
-      title: '成员管理建设中',
-      description: 'P1 后续任务接入：邀请成员、调整角色与移除成员。'
-    },
-    analysis: {
-      title: '空间分析建设中',
-      description: 'P1 后续任务接入：用量趋势与图片分类分析。'
-    }
+const PLACEHOLDER_COPY: Record<'members' | 'analysis', { title: string; description: string }> = {
+  members: {
+    title: '成员管理建设中',
+    description: 'P1 后续任务接入：邀请成员、调整角色与移除成员。'
+  },
+  analysis: {
+    title: '空间分析建设中',
+    description: 'P1 后续任务接入：用量趋势与图片分类分析。'
   }
+}
 
 const route = useRoute()
 
@@ -47,6 +43,7 @@ const space = ref<SpaceVO | null>(null)
 const activeTab = ref<TabKey>('pictures')
 const loading = ref(false)
 const error = ref<string | null>(null)
+const picturesVersion = ref(0)
 
 let requestId = 0
 
@@ -56,7 +53,9 @@ const visibleTabs = computed(() =>
   TAB_DEFS.filter((tab) => hasPermission(space.value?.permissionList, tab.permission))
 )
 const placeholder = computed(() =>
-  activeTab.value === 'pictures' ? null : PLACEHOLDER_COPY[activeTab.value]
+  activeTab.value === 'members' || activeTab.value === 'analysis'
+    ? PLACEHOLDER_COPY[activeTab.value]
+    : null
 )
 
 watch(visibleTabs, (tabs) => {
@@ -88,6 +87,12 @@ async function load(): Promise<void> {
 }
 
 function handleChanged(): void {
+  void load()
+}
+
+/** 上传成功后重新拉取空间额度，并让图片 tab 下次挂载时重新取数。 */
+function handleUploaded(): void {
+  picturesVersion.value += 1
   void load()
 }
 
@@ -165,9 +170,15 @@ onBeforeUnmount(() => {
         >
           <SpacePicturesTab
             v-if="activeTab === 'pictures'"
+            :key="`${spaceId}-${picturesVersion}`"
             :space-id="spaceId"
             :permissions="space.permissionList"
             @changed="handleChanged"
+          />
+          <SpaceUploadTab
+            v-else-if="activeTab === 'upload'"
+            :space="space"
+            @uploaded="handleUploaded"
           />
           <div
             v-else-if="placeholder"

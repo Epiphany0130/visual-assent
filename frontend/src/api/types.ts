@@ -123,6 +123,19 @@ export interface PictureQueryRequest extends PageQuery {
   spaceId?: string
 }
 
+/** URL 上传请求：`spaceId` 为字符串长整型 ID。 */
+export interface PictureUploadUrlRequest {
+  fileUrl: string
+  picName?: string
+  spaceId: string
+}
+
+/** 本地文件批量上传请求字段；文件本身走 multipart `files`。 */
+export interface PictureBatchUploadRequest {
+  spaceId: string
+  projectName?: string
+}
+
 export interface TagCategory {
   tagList: string[]
   categoryList: string[]

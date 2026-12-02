@@ -1,7 +1,10 @@
 import { beforeAll, afterAll, afterEach, describe, it, expect } from 'vitest'
 import { setupServer } from 'msw/node'
 import { handlers } from './handlers'
+import { mockPictures } from './data/pictures'
+import { mockSpaces } from './data/spaces'
 import { clearMockSession } from './session'
+import type { PictureVO, SpaceVO } from '@/api/types'
 
 const server = setupServer(...handlers)
 beforeAll(() => server.listen())
@@ -97,4 +100,127 @@ it('lets an admin list and update users', async () => {
   })
   const afterBody = await after.json()
   expect(afterBody.data.records[0].userName).toContain('改名')
+})
+
+describe('mock picture upload api', () => {
+  let basePictures: PictureVO[]
+  let baseSpaces: SpaceVO[]
+
+  beforeEach(() => {
+    basePictures = [...mockPictures]
+    baseSpaces = mockSpaces.map((space) => ({ ...space }))
+  })
+
+  afterEach(() => {
+    mockPictures.splice(0, mockPictures.length, ...basePictures)
+    mockSpaces.splice(0, mockSpaces.length, ...baseSpaces)
+  })
+
+  async function loginDemo(): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: 'demo', userPassword: '12345678' })
+    })
+  }
+
+  function uploadForm(name: string, bytes: number, spaceId = 's01'): FormData {
+    const form = new FormData()
+    form.append('file', new File([new Uint8Array(bytes)], name, { type: 'image/png' }), name)
+    form.append('spaceId', spaceId)
+    return form
+  }
+
+  it('creates a PictureVO for a single file upload and recalculates the space', async () => {
+    await loginDemo()
+    const before = mockSpaces.find((space) => space.id === 's01')?.totalCount ?? 0
+
+    const form = uploadForm('poster.png', 16)
+    form.append('picName', '海报上传')
+    const res = await fetch('http://localhost/api/picture/upload', { method: 'POST', body: form })
+    const body = await res.json()
+
+    expect(body.code).toBe(0)
+    expect(body.data).toMatchObject({
+      id: expect.any(String),
+      name: '海报上传',
+      spaceId: 's01',
+      picSize: 16,
+      userId: 'u01'
+    })
+    expect(mockSpaces.find((space) => space.id === 's01')?.totalCount).toBe(before + 1)
+  })
+
+  it('uploads a URL payload as a PictureVO scoped to the space', async () => {
+    await loginDemo()
+
+    const res = await fetch('http://localhost/api/picture/upload/url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileUrl: 'https://cdn.example.com/cat.jpg',
+        picName: '猫咪',
+        spaceId: 's01'
+      })
+    })
+    const body = await res.json()
+
+    expect(body.code).toBe(0)
+    expect(body.data).toMatchObject({
+      name: '猫咪',
+      spaceId: 's01',
+      url: 'https://cdn.example.com/cat.jpg'
+    })
+  })
+
+  it('names batch uploads as 项目_上传人_日期_序号', async () => {
+    await loginDemo()
+    const form = new FormData()
+    form.append('files', new File([new Uint8Array(4)], 'a.png'), 'a.png')
+    form.append('files', new File([new Uint8Array(6)], 'b.png'), 'b.png')
+    form.append('spaceId', 's01')
+    form.append('projectName', '品牌项目')
+
+    const res = await fetch('http://localhost/api/picture/upload/batch/files', {
+      method: 'POST',
+      body: form
+    })
+    const body = await res.json()
+
+    expect(body.code).toBe(0)
+    expect(body.data).toHaveLength(2)
+    for (const picture of body.data) {
+      expect(picture.name).toMatch(/^品牌项目_Demo 创作者_\d{4}-\d{2}-\d{2}_\d+$/)
+      expect(picture.spaceId).toBe('s01')
+    }
+    expect(body.data[0].name).not.toBe(body.data[1].name)
+  })
+
+  it('rejects an oversized file without creating a picture', async () => {
+    await loginDemo()
+    const before = mockPictures.length
+    const form = uploadForm('giant.png', 10 * 1024 * 1024 + 1)
+
+    const res = await fetch('http://localhost/api/picture/upload', { method: 'POST', body: form })
+    const body = await res.json()
+
+    expect(body.code).toBe(40000)
+    expect(body.message).toContain('10 MB')
+    expect(mockPictures).toHaveLength(before)
+  })
+
+  it('returns 40301 when the space quota is full', async () => {
+    await loginDemo()
+    const space = mockSpaces.find((item) => item.id === 's01')!
+    space.maxCount = space.totalCount ?? 0
+    const before = mockPictures.length
+    const form = uploadForm('blocked.png', 8)
+
+    const res = await fetch('http://localhost/api/picture/upload', { method: 'POST', body: form })
+    const body = await res.json()
+
+    expect(body.code).toBe(40301)
+    expect(body.message).toContain('空间额度已满')
+    expect(mockPictures).toHaveLength(before)
+  })
 })

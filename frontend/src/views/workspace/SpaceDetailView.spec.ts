@@ -2,6 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SpaceDetailView from './SpaceDetailView.vue'
+import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
 import { spaceApi } from '@/api/spaces'
 import { pictureApi } from '@/api/pictures'
 import type { PictureVO, SpaceVO } from '@/api/types'
@@ -135,11 +136,10 @@ describe('SpaceDetailView', () => {
     expect(wrapper.find('[data-test="space-tab-pictures"]').exists()).toBe(false)
   })
 
-  it('renders a P1 placeholder for the upload, members and analysis tabs', async () => {
+  it('renders a P1 placeholder for the members and analysis tabs', async () => {
     const wrapper = await mountDetail(OWNER_PERMISSIONS)
 
     for (const [key, copy] of [
-      ['upload', '上传功能建设中'],
       ['members', '成员管理建设中'],
       ['analysis', '空间分析建设中']
     ] as const) {
@@ -148,6 +148,21 @@ describe('SpaceDetailView', () => {
       expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain(copy)
       expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain('P1')
     }
+  })
+
+  it('renders the upload tab instead of a placeholder and reloads the space after upload', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
+
+    await wrapper.get('[data-test="space-tab-upload"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="space-tab-placeholder"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="upload-input"]').exists()).toBe(true)
+
+    wrapper.findComponent(SpaceUploadTab).vm.$emit('uploaded')
+    await flushPromises()
+
+    expect(spaceApi.getVO).toHaveBeenCalledTimes(2)
   })
 
   it('surfaces a space load error and recovers on retry', async () => {
