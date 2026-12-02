@@ -1,7 +1,10 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setActivePinia } from 'pinia'
+import { createTestingPinia } from '@pinia/testing'
 import SpaceDetailView from './SpaceDetailView.vue'
+import { useUserStore } from '@/stores/user'
 import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
 import { spaceApi, spaceUserApi } from '@/api/spaces'
 import { userApi } from '@/api/users'
@@ -10,7 +13,7 @@ import { analyzeApi } from '@/api/analyze'
 import type { PictureVO, SpaceUserVO, SpaceVO } from '@/api/types'
 
 vi.mock('@/api/spaces', () => ({
-  spaceApi: { getVO: vi.fn() },
+  spaceApi: { getVO: vi.fn(), update: vi.fn(), remove: vi.fn() },
   spaceUserApi: {
     list: vi.fn(),
     add: vi.fn(),
@@ -87,8 +90,16 @@ const member: SpaceUserVO = {
   user: { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者' }
 }
 
-async function mountDetail(permissionList: string[] = OWNER_PERMISSIONS) {
-  vi.mocked(spaceApi.getVO).mockResolvedValue({ ...space, permissionList })
+async function mountDetail(
+  permissionList: string[] = OWNER_PERMISSIONS,
+  overrides: Partial<SpaceVO> = {}
+) {
+  vi.mocked(spaceApi.getVO).mockResolvedValue({ ...space, ...overrides, permissionList })
+  const pinia = createTestingPinia({ stubActions: false })
+  setActivePinia(pinia)
+  const user = useUserStore()
+  user.user = { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者', userRole: 'user' }
+  user.initialized = true
 
   const router = createRouter({
     history: createMemoryHistory(),
@@ -102,7 +113,7 @@ async function mountDetail(permissionList: string[] = OWNER_PERMISSIONS) {
   await router.isReady()
 
   const wrapper = mount(SpaceDetailView, {
-    global: { plugins: [router] }
+    global: { plugins: [pinia, router] }
   })
   await flushPromises()
   return wrapper
@@ -111,6 +122,8 @@ async function mountDetail(permissionList: string[] = OWNER_PERMISSIONS) {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(spaceApi.getVO).mockResolvedValue(space)
+  vi.mocked(spaceApi.update).mockResolvedValue(true)
+  vi.mocked(spaceApi.remove).mockResolvedValue(true)
   vi.mocked(pictureApi.listPage).mockResolvedValue({
     current: 1,
     pageSize: 20,
@@ -237,5 +250,67 @@ describe('SpaceDetailView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Demo 私人空间')
+  })
+
+  it('shows edit and delete actions to the space owner', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
+
+    expect(wrapper.find('[data-test="space-edit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="space-delete"]').exists()).toBe(true)
+  })
+
+  it('shows edit and delete actions to an admin who can manage the space', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS, { userId: 'u02' })
+
+    expect(wrapper.find('[data-test="space-edit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="space-delete"]').exists()).toBe(true)
+  })
+
+  it('hides edit and delete actions from a non-owner member', async () => {
+    const wrapper = await mountDetail(EDITOR_PERMISSIONS, { userId: 'u02' })
+
+    expect(wrapper.find('[data-test="space-edit"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="space-delete"]').exists()).toBe(false)
+  })
+
+  it('confirms the cascade deletion and returns to the space list', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
+
+    await wrapper.get('[data-test="space-delete"]').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('删除空间')
+    expect(dialog.text()).toContain('空间内所有图片将一并删除，且不可恢复')
+
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(spaceApi.remove).toHaveBeenCalledWith('s01')
+    expect(wrapper.vm.$router.currentRoute.value.name).toBe('spaces')
+  })
+
+  it('opens the edit dialog prefilled and refreshes the header after saving', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
+
+    await wrapper.get('[data-test="space-edit"]').trigger('click')
+    await flushPromises()
+
+    const name = wrapper.get('[data-test="space-edit-name"]').element as HTMLInputElement
+    expect(name.value).toBe('Demo 私人空间')
+
+    vi.mocked(spaceApi.getVO).mockResolvedValue({ ...space, spaceName: '改名后的空间' })
+    await wrapper.get('[data-test="space-edit-name"]').setValue('改名后的空间')
+    await wrapper.get('[data-test="space-edit-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(spaceApi.update).toHaveBeenCalledWith({
+      id: 's01',
+      spaceName: '改名后的空间',
+      spaceDesc: 'Demo 的私人灵感与草稿。'
+    })
+    expect(wrapper.find('[data-test="space-edit-dialog"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('改名后的空间')
+    expect(wrapper.get('[data-test="space-tab-pictures"]').attributes('aria-selected')).toBe('true')
   })
 })

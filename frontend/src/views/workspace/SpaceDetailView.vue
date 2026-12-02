@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { spaceApi } from '@/api/spaces'
 import type { SpaceVO } from '@/api/types'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
+import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 import SpaceDetailHeader from '@/components/workspace/SpaceDetailHeader.vue'
+import SpaceEditDialog from '@/components/workspace/SpaceEditDialog.vue'
 import SpaceMembersTab from '@/components/workspace/SpaceMembersTab.vue'
 import SpacePicturesTab from '@/components/workspace/SpacePicturesTab.vue'
 import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
+import { useUserStore } from '@/stores/user'
 import { hasPermission } from '@/utils/permission'
 
 type TabKey = 'pictures' | 'upload' | 'members' | 'analysis'
@@ -33,17 +36,28 @@ const SpaceAnalysisTab = defineAsyncComponent(
 )
 
 const route = useRoute()
+const router = useRouter()
+const store = useUserStore()
 
 const space = ref<SpaceVO | null>(null)
 const activeTab = ref<TabKey>('pictures')
 const loading = ref(false)
 const error = ref<string | null>(null)
 const picturesVersion = ref(0)
+const editOpen = ref(false)
+const deleteOpen = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
 
 let requestId = 0
 
 const spaceId = computed(() => String(route.params.id ?? ''))
 const canViewPictures = computed(() => hasPermission(space.value?.permissionList, 'picture:view'))
+const isOwnerOrAdmin = computed(
+  () =>
+    space.value?.userId === store.user?.id ||
+    (space.value?.permissionList?.includes('spaceUser:manage') ?? false)
+)
 const visibleTabs = computed(() =>
   TAB_DEFS.filter((tab) => hasPermission(space.value?.permissionList, tab.permission))
 )
@@ -80,6 +94,39 @@ function handleChanged(): void {
   void load()
 }
 
+function openEdit(): void {
+  deleteError.value = ''
+  editOpen.value = true
+}
+
+/** 保存成功后关闭弹窗并重新拉取空间，让头部名称与描述立即更新。 */
+function handleSaved(): void {
+  editOpen.value = false
+  void load()
+}
+
+function openDelete(): void {
+  deleteError.value = ''
+  deleteOpen.value = true
+}
+
+/** 删除会级联移除空间内所有图片，成功后回到空间列表。 */
+async function confirmDelete(): Promise<void> {
+  if (deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await spaceApi.remove(spaceId.value)
+    deleteOpen.value = false
+    await router.push({ name: 'spaces' })
+  } catch (cause) {
+    deleteOpen.value = false
+    deleteError.value = toMessage(cause, '删除空间失败，请稍后重试')
+  } finally {
+    deleting.value = false
+  }
+}
+
 /** 上传成功后重新拉取空间额度，并让图片 tab 下次挂载时重新取数。 */
 function handleUploaded(): void {
   picturesVersion.value += 1
@@ -89,6 +136,9 @@ function handleUploaded(): void {
 watch(spaceId, () => {
   space.value = null
   error.value = null
+  editOpen.value = false
+  deleteOpen.value = false
+  deleteError.value = ''
   void load()
 }, { immediate: true })
 
@@ -118,6 +168,37 @@ onBeforeUnmount(() => {
 
     <template v-else-if="space">
       <SpaceDetailHeader :space="space" />
+
+      <div
+        v-if="isOwnerOrAdmin"
+        class="space-detail__actions"
+      >
+        <button
+          type="button"
+          class="space-detail__action"
+          data-test="space-edit"
+          @click="openEdit"
+        >
+          编辑空间
+        </button>
+        <button
+          type="button"
+          class="space-detail__action space-detail__action--danger"
+          data-test="space-delete"
+          @click="openDelete"
+        >
+          删除空间
+        </button>
+      </div>
+
+      <p
+        v-if="deleteError"
+        class="space-detail__delete-error"
+        role="alert"
+        data-test="space-delete-error"
+      >
+        {{ deleteError }}
+      </p>
 
       <div
         v-if="!canViewPictures"
@@ -182,6 +263,22 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </template>
+
+    <SpaceEditDialog
+      v-if="space"
+      :open="editOpen"
+      :space="space"
+      @close="editOpen = false"
+      @saved="handleSaved"
+    />
+    <ConfirmDialog
+      :open="deleteOpen"
+      title="删除空间"
+      content="空间内所有图片将一并删除，且不可恢复"
+      confirm-text="删除"
+      @cancel="deleteOpen = false"
+      @confirm="confirmDelete"
+    />
   </section>
 </template>
 
@@ -203,6 +300,42 @@ onBeforeUnmount(() => {
 
 .space-detail__back:hover {
   color: var(--bone);
+}
+
+.space-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.space-detail__action {
+  padding: 8px 16px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--haze);
+  background: transparent;
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-pill);
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.space-detail__action:hover {
+  color: var(--bone);
+  border-color: var(--haze);
+}
+
+.space-detail__action--danger:hover {
+  color: var(--ember);
+  border-color: color-mix(in srgb, var(--ember) 55%, transparent);
+}
+
+.space-detail__delete-error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dusk);
 }
 
 .space-detail__tabs {

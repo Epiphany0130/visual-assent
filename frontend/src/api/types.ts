@@ -172,6 +172,13 @@ export interface SpaceAddRequest {
   spaceType?: number
 }
 
+/** 修改空间：只允许改名称与描述。 */
+export interface SpaceUpdateRequest {
+  id: string
+  spaceName?: string
+  spaceDesc?: string
+}
+
 export interface LevelInfo {
   value: number
   text: string

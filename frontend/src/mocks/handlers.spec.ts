@@ -415,3 +415,81 @@ describe('mock space analysis api', () => {
     expect(body.code).toBe(40300)
   })
 })
+
+describe('mock space update and delete api', () => {
+  let baseSpaces: SpaceVO[]
+  let basePictures: PictureVO[]
+  let baseMembers: SpaceUserVO[]
+
+  beforeEach(() => {
+    baseSpaces = mockSpaces.map((space) => ({ ...space }))
+    basePictures = [...mockPictures]
+    baseMembers = mockSpaceMembers.map((member) => ({ ...member }))
+  })
+
+  afterEach(() => {
+    mockSpaces.splice(0, mockSpaces.length, ...baseSpaces)
+    mockPictures.splice(0, mockPictures.length, ...basePictures)
+    mockSpaceMembers.splice(0, mockSpaceMembers.length, ...baseMembers)
+  })
+
+  async function login(account: string): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: account, userPassword: '12345678' })
+    })
+  }
+
+  async function request(
+    path: string,
+    body: unknown,
+    method = 'POST'
+  ): Promise<{ code: number; message: string; data: unknown }> {
+    const res = await fetch(`http://localhost${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  it('lets the owner update the space name and description', async () => {
+    await login('demo')
+
+    const body = await request('/api/space/update', {
+      id: 's01',
+      spaceName: '改名后的空间',
+      spaceDesc: '新的描述'
+    })
+
+    expect(body.code).toBe(0)
+    const updated = mockSpaces.find((space) => space.id === 's01')
+    expect(updated?.spaceName).toBe('改名后的空间')
+    expect(updated?.spaceDesc).toBe('新的描述')
+  })
+
+  it('forbids updates and deletes from a member who cannot manage the space', async () => {
+    await login('demo')
+
+    const update = await request('/api/space/update', { id: 's02', spaceName: '越权改名' })
+    expect(update.code).toBe(40300)
+
+    const remove = await request('/api/space/delete', { id: 's02' }, 'DELETE')
+    expect(remove.code).toBe(40300)
+    expect(mockSpaces.some((space) => space.id === 's02')).toBe(true)
+  })
+
+  it('cascades pictures and members when the owner deletes a space', async () => {
+    await login('team')
+    expect(mockPictures.some((picture) => picture.spaceId === 's02')).toBe(true)
+    expect(mockSpaceMembers.some((member) => member.spaceId === 's02')).toBe(true)
+
+    const body = await request('/api/space/delete', { id: 's02' }, 'DELETE')
+
+    expect(body.code).toBe(0)
+    expect(mockSpaces.some((space) => space.id === 's02')).toBe(false)
+    expect(mockPictures.some((picture) => picture.spaceId === 's02')).toBe(false)
+    expect(mockSpaceMembers.some((member) => member.spaceId === 's02')).toBe(false)
+  })
+})

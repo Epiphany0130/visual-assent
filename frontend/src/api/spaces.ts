@@ -5,6 +5,7 @@ import type {
   Page,
   SpaceAddRequest,
   SpaceQueryRequest,
+  SpaceUpdateRequest,
   SpaceUserAddRequest,
   SpaceUserUpdateRequest,
   SpaceUserVO,
@@ -23,6 +24,14 @@ export const spaceApi = {
 
   add(payload: SpaceAddRequest): Promise<string> {
     return request<string>({ url: '/space/add', method: 'post', data: payload })
+  },
+
+  update(payload: SpaceUpdateRequest): Promise<boolean> {
+    return request<boolean>({ url: '/space/update', method: 'post', data: payload })
+  },
+
+  remove(id: string): Promise<boolean> {
+    return request<boolean>({ url: '/space/delete', method: 'delete', data: { id } })
   },
 
   getVO(id: string): Promise<SpaceVO> {

@@ -7,6 +7,7 @@ import type {
   SpaceAnalysisRequest,
   SpaceQueryRequest,
   SpaceRole,
+  SpaceUpdateRequest,
   SpaceUserAddRequest,
   SpaceUserUpdateRequest,
   SpaceVO,
@@ -71,6 +72,15 @@ function canAccessSpace(spaceId: string, session: { id: string; userRole?: strin
   return mockSpaceMembers.some(
     (member) => member.spaceId === spaceId && member.userId === session.id
   )
+}
+
+/** 图片增删后按 spaceId 重算每个空间的图片数与已用容量。 */
+function refreshSpaceUsage(): void {
+  for (const space of mockSpaces) {
+    const pictures = mockPictures.filter((picture) => picture.spaceId === space.id)
+    space.totalCount = pictures.length
+    space.totalSize = pictures.reduce((sum, picture) => sum + (picture.picSize ?? 0), 0)
+  }
 }
 
 /** 分析接口统一鉴权；返回错误响应或 null。 */
@@ -298,6 +308,46 @@ export const spaceHandlers = [
       })
     }
     return ok(id)
+  }),
+
+  http.post('*/api/space/update', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const body = (await request.json()) as SpaceUpdateRequest
+    if (!body.id) return fail(40000, '空间 id 不能为空')
+    const space = mockSpaces.find((item) => item.id === body.id)
+    if (!space) return fail(40400, '空间不存在')
+    if (!canManageSpace(space.id, session)) return fail(40300, '无权修改该空间')
+
+    const spaceName = body.spaceName?.trim()
+    if (spaceName !== undefined) {
+      if (!spaceName) return fail(40000, '空间名称不能为空')
+      if (spaceName.length > 30) return fail(40000, '空间名称过长')
+      space.spaceName = spaceName
+    }
+    if (body.spaceDesc !== undefined) space.spaceDesc = body.spaceDesc.trim()
+    return ok(true)
+  }),
+
+  http.delete('*/api/space/delete', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const body = (await request.json()) as { id?: string }
+    if (!body.id) return fail(40000, '空间 id 不能为空')
+    const index = mockSpaces.findIndex((item) => item.id === body.id)
+    if (index < 0) return fail(40400, '空间不存在')
+    if (!canManageSpace(mockSpaces[index].id, session)) return fail(40300, '无权删除该空间')
+
+    // 级联删除：空间、成员关系与该空间下的所有图片。
+    mockSpaces.splice(index, 1)
+    for (let i = mockPictures.length - 1; i >= 0; i -= 1) {
+      if (mockPictures[i].spaceId === body.id) mockPictures.splice(i, 1)
+    }
+    for (let i = mockSpaceMembers.length - 1; i >= 0; i -= 1) {
+      if (mockSpaceMembers[i].spaceId === body.id) mockSpaceMembers.splice(i, 1)
+    }
+    refreshSpaceUsage()
+    return ok(true)
   }),
 
   http.post('*/api/space/analyze/usage', async ({ request }) => {
