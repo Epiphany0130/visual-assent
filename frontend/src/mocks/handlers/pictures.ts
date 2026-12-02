@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import type { Page, PictureQueryRequest, PictureVO } from '@/api/types'
 import { mockPictures } from '../data/pictures'
+import { mockSpaces } from '../data/spaces'
 import { mockTags } from '../data/tags'
 
 interface PictureListBody extends PictureQueryRequest {
@@ -31,6 +32,16 @@ function matchesText(picture: PictureVO, searchText: string): boolean {
     .join(' ')
     .toLowerCase()
   return haystack.includes(searchText.toLowerCase())
+}
+
+/** 删除/上传后按空间内图片重新汇总用量。 */
+function recalcSpaceUsage(spaceId?: string): void {
+  if (!spaceId) return
+  const space = mockSpaces.find((item) => item.id === spaceId)
+  if (!space) return
+  const pictures = mockPictures.filter((item) => item.spaceId === spaceId)
+  space.totalCount = pictures.length
+  space.totalSize = pictures.reduce((sum, item) => sum + (item.picSize ?? 0), 0)
 }
 
 function filterPictures(body: PictureListBody): PictureVO[] {
@@ -104,6 +115,16 @@ export const pictureHandlers = [
   }),
 
   http.get('*/api/picture/tag_category', () => ok(mockTags)),
+
+  http.post('*/api/picture/delete', async ({ request }) => {
+    const body = (await request.json()) as { id?: string }
+    if (!body.id) return fail(40000, 'id 不能为空')
+    const index = mockPictures.findIndex((picture) => picture.id === body.id)
+    if (index === -1) return fail(40400, '图片不存在')
+    const [removed] = mockPictures.splice(index, 1)
+    recalcSpaceUsage(removed?.spaceId)
+    return ok(true)
+  }),
 
   http.post('*/api/picture/search/image', async ({ request }) => {
     let limit = 10

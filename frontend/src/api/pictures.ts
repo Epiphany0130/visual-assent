@@ -21,6 +21,10 @@ export const pictureApi = {
     return request<PictureVO>({ url: '/picture/get/vo', method: 'get', params: { id } })
   },
 
+  remove(id: string): Promise<boolean> {
+    return request<boolean>({ url: '/picture/delete', method: 'post', data: { id } })
+  },
+
   tagCategory(): Promise<TagCategory> {
     return request<TagCategory>({ url: '/picture/tag_category', method: 'get' })
   },

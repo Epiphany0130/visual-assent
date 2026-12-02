@@ -1,10 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { setActivePinia } from 'pinia'
-import { createTestingPinia } from '@pinia/testing'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SpaceDetailView from './SpaceDetailView.vue'
-import { useUserStore } from '@/stores/user'
 import { spaceApi } from '@/api/spaces'
 import { pictureApi } from '@/api/pictures'
 import type { PictureVO, SpaceVO } from '@/api/types'
@@ -13,8 +10,23 @@ vi.mock('@/api/spaces', () => ({
   spaceApi: { getVO: vi.fn() }
 }))
 vi.mock('@/api/pictures', () => ({
-  pictureApi: { listPage: vi.fn() }
+  pictureApi: {
+    listPage: vi.fn(),
+    remove: vi.fn(),
+    tagCategory: vi.fn()
+  }
 }))
+
+const OWNER_PERMISSIONS = [
+  'picture:view',
+  'picture:upload',
+  'picture:edit',
+  'picture:delete',
+  'picture:transfer',
+  'spaceUser:manage'
+]
+const EDITOR_PERMISSIONS = ['picture:view', 'picture:upload', 'picture:edit', 'picture:delete']
+const VIEWER_PERMISSIONS = ['picture:view']
 
 const space: SpaceVO = {
   id: 's01',
@@ -28,7 +40,7 @@ const space: SpaceVO = {
   totalCount: 1,
   userId: 'u01',
   user: { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者' },
-  permissionList: ['picture:view', 'picture:upload', 'picture:edit']
+  permissionList: OWNER_PERMISSIONS
 }
 
 const picture: PictureVO = {
@@ -41,12 +53,8 @@ const picture: PictureVO = {
   spaceId: 's01'
 }
 
-async function mountDetail(path = '/spaces/s01') {
-  const pinia = createTestingPinia({ stubActions: false })
-  setActivePinia(pinia)
-  const user = useUserStore()
-  user.user = { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者', userRole: 'user' }
-  user.initialized = true
+async function mountDetail(permissionList: string[] = OWNER_PERMISSIONS) {
+  vi.mocked(spaceApi.getVO).mockResolvedValue({ ...space, permissionList })
 
   const router = createRouter({
     history: createMemoryHistory(),
@@ -56,11 +64,11 @@ async function mountDetail(path = '/spaces/s01') {
       { path: '/p/:id', name: 'picture', component: { template: '<div />' } }
     ]
   })
-  await router.push(path)
+  await router.push('/spaces/s01')
   await router.isReady()
 
   const wrapper = mount(SpaceDetailView, {
-    global: { plugins: [pinia, router] }
+    global: { plugins: [router] }
   })
   await flushPromises()
   return wrapper
@@ -75,32 +83,74 @@ beforeEach(() => {
     total: 1,
     records: [picture]
   })
+  vi.mocked(pictureApi.remove).mockResolvedValue(true)
+  vi.mocked(pictureApi.tagCategory).mockResolvedValue({
+    tagList: ['暖橙'],
+    categoryList: ['建筑']
+  })
 })
 
 describe('SpaceDetailView', () => {
-  it('renders the space header and its pictures', async () => {
+  it('renders the space header and the first pictures tab', async () => {
     const wrapper = await mountDetail()
 
     expect(wrapper.text()).toContain('Demo 私人空间')
     expect(wrapper.text()).toContain('免费版')
-    expect(wrapper.text()).toContain('1 张')
+    expect(wrapper.text()).toContain('Demo 创作者')
     expect(wrapper.text()).toContain('黄昏天台 · 暖调')
-    expect(wrapper.get('[data-test="space-detail-picture"] a').attributes('href')).toBe('/p/p01')
+    expect(wrapper.get('[data-test="space-tab-pictures"]').attributes('aria-selected')).toBe('true')
   })
 
-  it('shows an empty state when the space has no pictures', async () => {
-    vi.mocked(pictureApi.listPage).mockResolvedValue({
-      current: 1,
-      pageSize: 20,
-      total: 0,
-      records: []
-    })
-    const wrapper = await mountDetail()
+  it('shows every tab to an owner', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
 
-    expect(wrapper.get('[data-test="space-pictures-empty"]').text()).toContain('还没有图片')
+    for (const key of ['pictures', 'upload', 'members', 'analysis']) {
+      expect(wrapper.find(`[data-test="space-tab-${key}"]`).exists()).toBe(true)
+    }
   })
 
-  it('surfaces a load error and recovers on retry', async () => {
+  it('hides the members tab for an editor who cannot manage members', async () => {
+    const wrapper = await mountDetail(EDITOR_PERMISSIONS)
+
+    expect(wrapper.find('[data-test="space-tab-pictures"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="space-tab-upload"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="space-tab-analysis"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="space-tab-members"]').exists()).toBe(false)
+  })
+
+  it('hides upload, members and delete actions for a viewer', async () => {
+    const wrapper = await mountDetail(VIEWER_PERMISSIONS)
+
+    expect(wrapper.find('[data-test="space-tab-pictures"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="space-tab-analysis"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="space-tab-upload"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="space-tab-members"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="picture-delete"]').exists()).toBe(false)
+  })
+
+  it('shows a forbidden state when the space lacks picture:view', async () => {
+    const wrapper = await mountDetail(['picture:upload'])
+
+    expect(wrapper.get('[data-test="space-pictures-forbidden"]').text()).toContain('没有查看权限')
+    expect(wrapper.find('[data-test="space-tab-pictures"]').exists()).toBe(false)
+  })
+
+  it('renders a P1 placeholder for the upload, members and analysis tabs', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
+
+    for (const [key, copy] of [
+      ['upload', '上传功能建设中'],
+      ['members', '成员管理建设中'],
+      ['analysis', '空间分析建设中']
+    ] as const) {
+      await wrapper.get(`[data-test="space-tab-${key}"]`).trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain(copy)
+      expect(wrapper.get('[data-test="space-tab-placeholder"]').text()).toContain('P1')
+    }
+  })
+
+  it('surfaces a space load error and recovers on retry', async () => {
     vi.mocked(spaceApi.getVO).mockRejectedValueOnce(new Error('空间加载失败'))
     const wrapper = await mountDetail()
 
