@@ -38,6 +38,8 @@ mock 账号（密码均为 `12345678`）：
 | `admin` | 管理员 | 可进入后台用户中心 `/admin/users` |
 | `banned` | 封禁用户 | 验证封禁态：登录页显示封禁提示且不跳转，账户菜单只提供登出，无法进入 `/spaces` |
 
+P1 验收可使用 `demo` 登录后进入「Demo 私人空间」：上传、成员邀请、分析三个 tab 均可用；邀请时搜索 `team`。AI 页 `/ai` 登录后直接访问，生成结果写入公共图库。
+
 ## 验证
 
 ```bash
@@ -47,7 +49,9 @@ pnpm build       # vue-tsc + vite build
 pnpm test:e2e    # Playwright
 ```
 
-E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。Playwright 覆盖 P0 主路径（首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间 → 空间详情）、个人空间图片入口、admin 用户中心编辑，以及 390px 无横向滚动、reduced-motion 静态章节和键盘焦点可见性。
+E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。Playwright 覆盖 P0 主路径（首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间 → 空间详情）、个人空间图片入口、admin 用户中心编辑，以及 390px 无横向滚动、reduced-motion 静态章节和键盘焦点可见性。P1 验收脚本为 `tests/e2e/p1.spec.ts`，运行 `pnpm test:e2e tests/e2e/p1.spec.ts --project=desktop`。
+
+如果默认 Playwright 缓存不可写、装不上 Chromium，`playwright.config.ts` 会让 desktop 项目自动回退到系统 Google Chrome；mobile/WebKit 仍使用 Playwright 浏览器。P1 脚本只跑 desktop 项目。
 
 ## P0 范围
 
@@ -62,15 +66,34 @@ E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。P
 
 ## Bundle / Arco
 
-P0 保留 Arco 全量 CSS（`@arco-design/web-vue/dist/arco.css`），构建产物中约 **399 KB raw / 50 KB gzip**，是当前首屏最大的单一样式文件。P1 计划改用按需引入（`unplugin-vue-components` + `ArcoResolver`），只打包实际使用组件的样式，移除全量引入。P0 不做组件/样式删减。
+当前保留 Arco 全量 CSS（`@arco-design/web-vue/dist/arco.css`），构建产物中约 **399 KB raw / 50 KB gzip**，是首屏最大的单一样式文件。后续计划改用按需引入（`unplugin-vue-components` + `ArcoResolver`），只打包实际使用组件的样式。P0/P1 不做组件/样式删减。
 
-## P1 / P2 后续
+## P1 范围
 
-- P1：空间上传、成员管理、空间分析、AI 生成；Arco CSS 按需引入。
-- P2：管理后台其余页面（空间/图片/流转/日志/分析）、图片流转审批、协作房间。
+| 路由 | 功能 |
+| --- | --- |
+| `/spaces` | 我创建的 / 我加入的空间、创建、编辑、删除 |
+| `/spaces/:id` | 空间详情四个 tab（按权限显隐）：图片、上传、成员、分析 |
+| `/ai` | Prompt 生图：≤500 字、优化描述、尺寸预设、3 秒轮询、本地历史、结果自动入公共图库 |
+
+- 上传：本地文件/批量/URL/拖拽，并发 3、逐项状态、单文件 10 MB、`projectName` 命名、额度提示，完成后刷新图片与用量。
+- 成员：按账号搜索、邀请、角色（viewer/editor/admin）、移除，最后一位管理员保护。
+- 分析：用量、分类、标签、大小、上传行为五类图表，支持 day/week/month 切换与空态。
+- 编辑/删除仅 owner/admin 可见；删除空间会级联删除空间内图片。
+
+## P2 后续
+
+- 管理后台其余页面（空间/图片/流转/日志/分析）、图片流转审批、协作房间。
+- Arco CSS 按需引入（当前仍为全量引入）。
 
 ## 已知后端缺口
 
-- 成员搜索接口 `GET /user/search?account=` 尚未实现，P1 成员邀请需要后端补齐。
-- `backend/API.md` 的权限键仍写作大写 `PICTURE_VIEW` 等；前端以后端实际的小写冒号式键（如 `picture:view`、`picture:edit`）为准，文档待修正。
-- 真实后端目前不可达（`localhost:8123`），P0 验收与 E2E 均在 mock 模式运行；后端恢复后需执行一次真接口契约对照，包括分页响应 `{ current, size, total, records }` 与字符串化 Long/计数的归一化。
+| 缺口 | 前端处理 |
+| --- | --- |
+| 无 `GET /user/search?account=` | 成员添加按该路径请求并由 Mock 提供；真接口模式暂不可用 |
+| `POST /space/update` 文档标 👑 管理员 | 前端只对 owner/admin 显示编辑入口；真接口下普通 owner 可能 403 |
+| AI 无取消接口、无服务端历史 | 不提供取消；历史只存 localStorage |
+| 分析接口权限/字段文档与实现可能不一致 | 按 `backend/API.md` 第 9 章字段实现，6.2 契约对照时复核 |
+| 批量上传无逐项进度/错误响应 | 前端按单文件调用 `/picture/upload/batch/files`，自行实现并发与逐项状态 |
+
+真实后端目前不可达（`localhost:8123`），P0/P1 验收与 E2E 均在 mock 模式运行；后端恢复后需执行一次真接口契约对照，包括分页响应 `{ current, size, total, records }` 与字符串化 Long/计数的归一化。

@@ -194,7 +194,10 @@ onBeforeUnmount(() => {
         @search="handleSearch"
         @clear="clearSearch"
       />
-      <span class="space-pictures__count">{{ total }} 张</span>
+      <span
+        class="space-pictures__count"
+        data-test="space-pictures-count"
+      >{{ total }} 张</span>
     </div>
 
     <FilterChips

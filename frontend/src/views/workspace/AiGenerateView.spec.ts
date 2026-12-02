@@ -53,7 +53,7 @@ async function mountView() {
 }
 
 async function submitPrompt(view: Awaited<ReturnType<typeof mountView>>, prompt: string) {
-  await view.get('[data-test="prompt"]').setValue(prompt)
+  await view.get('[data-test="ai-prompt"]').setValue(prompt)
   await view.get('[data-test="generate"]').trigger('click')
   await flushPromises()
 }
@@ -79,7 +79,7 @@ afterEach(() => {
 describe('AiGenerateView prompt', () => {
   it('blocks submission and shows the limit when the prompt exceeds 500 characters', async () => {
     const view = await mountView()
-    await view.get('[data-test="prompt"]').setValue('长'.repeat(501))
+    await view.get('[data-test="ai-prompt"]').setValue('长'.repeat(501))
 
     expect(view.get('[data-test="prompt-limit"]').text()).toContain('最多 500 字')
 
@@ -102,7 +102,7 @@ describe('AiGenerateView prompt', () => {
 
   it('adopts the optimized prompt into the editable textarea', async () => {
     const view = await mountView()
-    await view.get('[data-test="prompt"]').setValue('原始描述')
+    await view.get('[data-test="ai-prompt"]').setValue('原始描述')
 
     await view.get('[data-test="optimize"]').trigger('click')
     await flushPromises()
@@ -113,7 +113,7 @@ describe('AiGenerateView prompt', () => {
     await view.get('[data-test="use-optimized"]').trigger('click')
     await flushPromises()
 
-    const textarea = view.get('[data-test="prompt"]').element as HTMLTextAreaElement
+    const textarea = view.get('[data-test="ai-prompt"]').element as HTMLTextAreaElement
     expect(textarea.value).toBe('优化后的描述')
   })
 })
@@ -128,7 +128,7 @@ describe('AiGenerateView generation', () => {
         })
     )
     const view = await mountView()
-    await view.get('[data-test="prompt"]').setValue('黄昏天台')
+    await view.get('[data-test="ai-prompt"]').setValue('黄昏天台')
 
     await view.get('[data-test="generate"]').trigger('click')
     await flushPromises()
@@ -261,7 +261,7 @@ describe('AiGenerateView local history', () => {
     await view.get('[data-test="history-item"]').trigger('click')
     await flushPromises()
 
-    const textarea = view.get('[data-test="prompt"]').element as HTMLTextAreaElement
+    const textarea = view.get('[data-test="ai-prompt"]').element as HTMLTextAreaElement
     expect(textarea.value).toBe('历史描述')
     expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
   })

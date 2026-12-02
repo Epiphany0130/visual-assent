@@ -295,7 +295,7 @@ onBeforeUnmount(() => {
             id="ai-prompt"
             v-model="prompt"
             class="ai__textarea"
-            data-test="prompt"
+            data-test="ai-prompt"
             rows="6"
             placeholder="例如：黄昏天台上的霓虹招牌，暖橙与青柠对比，电影感光线。"
           />
