@@ -57,7 +57,7 @@ const isOwnerOrAdmin = computed(() => {
   const ownerId = space.value?.userId
   return (
     (ownerId != null && ownerId === store.user?.id) ||
-    (space.value?.permissionList?.includes('spaceUser:manage') ?? false)
+    hasPermission(space.value?.permissionList, 'spaceUser:manage')
   )
 })
 const visibleTabs = computed(() =>

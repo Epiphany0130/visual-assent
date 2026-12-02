@@ -51,6 +51,8 @@ const submitting = ref(false)
 const submitError = ref('')
 const taskId = ref<string | null>(null)
 const taskStatus = ref<AiTaskStatus | null>(null)
+/** 最近一次终态结果；新任务创建/生成期间继续展示，避免结果闪烁消失。 */
+const lastResult = ref<AiTaskStatus | null>(null)
 const activeParams = ref<TaskParams | null>(null)
 const pollError = ref('')
 
@@ -58,6 +60,8 @@ const history = ref<AiHistoryItem[]>(loadHistory())
 const clearOpen = ref(false)
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null
+/** 单调递增的任务令牌，防止迟到的创建请求覆盖后来打开的历史任务。 */
+let taskToken = 0
 let mounted = true
 
 const promptLength = computed(() => prompt.value.length)
@@ -72,6 +76,12 @@ const isActive = computed(
     (taskStatus.value.status === 0 || taskStatus.value.status === 1)
 )
 const submitDisabled = computed(() => submitting.value || isActive.value)
+const displayResult = computed(() =>
+  submitting.value || isActive.value ? lastResult.value : taskStatus.value
+)
+const showingPreviousResult = computed(
+  () => (submitting.value || isActive.value) && lastResult.value !== null
+)
 const submitLabel = computed(() => {
   if (submitting.value) return '提交中…'
   if (isActive.value) return '生成中…'
@@ -163,19 +173,21 @@ function saveToHistory(status: AiTaskStatus): void {
 
 async function pollTask(): Promise<void> {
   const id = taskId.value
+  const token = taskToken
   if (!id || !mounted) return
   try {
     const status = await aiApi.getTask(id)
-    if (!mounted || taskId.value !== id) return
+    if (!mounted || token !== taskToken || taskId.value !== id) return
     pollError.value = ''
     taskStatus.value = status
     if (status.status === 2 || status.status === 3) {
+      lastResult.value = status
       saveToHistory(status)
       return
     }
     schedulePoll()
   } catch (cause) {
-    if (!mounted || taskId.value !== id) return
+    if (!mounted || token !== taskToken || taskId.value !== id) return
     pollError.value = toMessage(cause, '任务状态查询失败，正在重试')
     schedulePoll()
   }
@@ -187,22 +199,23 @@ async function submit(next?: TaskParams): Promise<void> {
   if (!validatePrompt(params.prompt)) return
 
   stopPoll()
+  const token = (taskToken += 1)
   submitting.value = true
   submitError.value = ''
   pollError.value = ''
   try {
     const id = await aiApi.generate(params)
-    if (!mounted) return
+    if (!mounted || token !== taskToken) return
     taskId.value = id
     activeParams.value = params
     taskStatus.value = { taskId: id, status: 1 }
     saveToHistory(taskStatus.value)
     schedulePoll()
   } catch (cause) {
-    if (!mounted) return
+    if (!mounted || token !== taskToken) return
     submitError.value = toMessage(cause, '任务创建失败，请稍后重试')
   } finally {
-    submitting.value = false
+    if (token === taskToken) submitting.value = false
   }
 }
 
@@ -216,6 +229,7 @@ function generateAgain(): void {
 
 function reopenHistory(item: AiHistoryItem): void {
   stopPoll()
+  taskToken += 1
   submitting.value = false
   submitError.value = ''
   pollError.value = ''
@@ -236,6 +250,7 @@ function reopenHistory(item: AiHistoryItem): void {
     pictureId: item.pictureId,
     errorMsg: item.errorMsg
   }
+  lastResult.value = item.status === 2 || item.status === 3 ? taskStatus.value : null
   if (item.status === 0 || item.status === 1) schedulePoll()
 }
 
@@ -426,82 +441,95 @@ onBeforeUnmount(() => {
         >
           提交描述后，生成结果会显示在这里。
         </p>
-        <p
-          v-else-if="submitting"
-          class="ai__placeholder"
-          data-test="result-submitting"
-        >
-          正在提交任务…
-        </p>
-        <div
-          v-else-if="isActive"
-          class="ai__generating"
-          data-test="generating"
-        >
-          <span class="ai__spinner" />
-          <p>正在生成，请稍候。离开页面会停止查询任务状态。</p>
-        </div>
-        <div
-          v-else-if="taskStatus?.status === 2"
-          class="ai__success"
-          data-test="result-success"
-        >
-          <img
-            v-if="taskStatus.imageUrl"
-            class="ai__image"
-            data-test="result-image"
-            :src="taskStatus.imageUrl"
-            :alt="activeParams?.prompt ?? 'AI 生成图片'"
-          >
-          <p class="ai__success-copy">
-            已存入公共图库
-          </p>
-          <RouterLink
-            v-if="taskStatus.pictureId"
-            class="ai__link"
-            data-test="picture-link"
-            :to="`/p/${taskStatus.pictureId}`"
-          >
-            查看图片详情
-          </RouterLink>
+        <template v-else>
           <p
-            v-else
-            class="ai__note"
-            data-test="storing-note"
+            v-if="submitting"
+            class="ai__placeholder"
+            data-test="result-submitting"
           >
-            图片仍在入库，稍后可在公共图库查看。
+            正在提交任务…
           </p>
-          <button
-            type="button"
-            class="ai__ghost"
-            data-test="generate-again"
-            @click="generateAgain"
+          <div
+            v-else-if="isActive"
+            class="ai__generating"
+            data-test="generating"
           >
-            再次生成
-          </button>
-        </div>
-        <div
-          v-else-if="taskStatus?.status === 3"
-          class="ai__failure"
-          data-test="result-error"
-          role="alert"
-        >
-          <p class="ai__failure-title">
-            生成失败
-          </p>
-          <p class="ai__error">
-            {{ taskStatus.errorMsg || '生成失败，请稍后重试' }}
-          </p>
-          <button
-            type="button"
-            class="ai__primary"
-            data-test="retry"
-            :disabled="submitting"
-            @click="retry"
-          >
-            重试
-          </button>
-        </div>
+            <span class="ai__spinner" />
+            <p>正在生成，请稍候。离开页面会停止查询任务状态。</p>
+          </div>
+
+          <template v-if="displayResult">
+            <p
+              v-if="showingPreviousResult"
+              class="ai__previous"
+              data-test="previous-result"
+            >
+              上一次生成结果
+            </p>
+            <div
+              v-if="displayResult.status === 2"
+              class="ai__success"
+              data-test="result-success"
+            >
+              <img
+                v-if="displayResult.imageUrl"
+                class="ai__image"
+                data-test="result-image"
+                :src="displayResult.imageUrl"
+                :alt="activeParams?.prompt ?? 'AI 生成图片'"
+              >
+              <p class="ai__success-copy">
+                已存入公共图库
+              </p>
+              <RouterLink
+                v-if="displayResult.pictureId"
+                class="ai__link"
+                data-test="picture-link"
+                :to="`/p/${displayResult.pictureId}`"
+              >
+                查看图片详情
+              </RouterLink>
+              <p
+                v-else
+                class="ai__note"
+                data-test="storing-note"
+              >
+                图片仍在入库，稍后可在公共图库查看。
+              </p>
+              <button
+                type="button"
+                class="ai__ghost"
+                data-test="generate-again"
+                :disabled="submitting || isActive"
+                @click="generateAgain"
+              >
+                再次生成
+              </button>
+            </div>
+            <div
+              v-else-if="displayResult.status === 3"
+              class="ai__failure"
+              data-test="result-error"
+              role="alert"
+            >
+              <p class="ai__failure-title">
+                生成失败
+              </p>
+              <p class="ai__error">
+                {{ displayResult.errorMsg || '生成失败，请稍后重试' }}
+              </p>
+              <button
+                type="button"
+                class="ai__primary"
+                data-test="retry"
+                :disabled="submitting || isActive"
+                @click="retry"
+              >
+                重试
+              </button>
+            </div>
+          </template>
+        </template>
         <p
           v-if="pollError"
           class="ai__error"
@@ -839,6 +867,15 @@ onBeforeUnmount(() => {
   to {
     transform: rotate(360deg);
   }
+}
+
+.ai__previous {
+  padding-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--haze);
 }
 
 .ai__success,

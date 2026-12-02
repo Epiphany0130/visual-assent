@@ -171,6 +171,90 @@ describe('AiGenerateView generation', () => {
     expect(stored[0].pictureId).toBe('p01')
   })
 
+  it('keeps the previous result visible while a new task is created and generating', async () => {
+    let resolveRegenerate!: (taskId: string) => void
+    vi.mocked(aiApi.getTask)
+      .mockResolvedValueOnce(
+        taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg', pictureId: 'p01' })
+      )
+      .mockResolvedValue(
+        taskStatus('t2', 2, { imageUrl: '/mock/pictures/p02.jpg', pictureId: 'p02' })
+      )
+    const view = await mountView()
+
+    await submitPrompt(view, '黄昏天台')
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
+
+    vi.mocked(aiApi.generate).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveRegenerate = resolve
+        })
+    )
+    await view.get('[data-test="generate-again"]').trigger('click')
+    await flushPromises()
+
+    // 创建请求进行中：上一次的成功结果仍可见。
+    expect(view.find('[data-test="result-submitting"]').exists()).toBe(true)
+    expect(view.get('[data-test="result-success"]').text()).toContain('已存入公共图库')
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
+
+    resolveRegenerate('t2')
+    await flushPromises()
+
+    // 新任务生成中：继续显示上一次结果，直到新任务到达终态。
+    expect(view.find('[data-test="generating"]').exists()).toBe(true)
+    expect(view.get('[data-test="result-success"]').text()).toContain('已存入公共图库')
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
+
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p02')
+    expect(view.get('[data-test="result-image"]').attributes('src')).toBe(
+      '/mock/pictures/p02.jpg'
+    )
+    expect(view.find('[data-test="previous-result"]').exists()).toBe(false)
+  })
+
+  it('does not let a stale create overwrite a task reopened from history', async () => {
+    let resolveGenerate!: (taskId: string) => void
+    vi.mocked(aiApi.generate).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveGenerate = resolve
+        })
+    )
+    localStorage.setItem(
+      HISTORY_KEY,
+      JSON.stringify([
+        historyItem('t9', {
+          prompt: '历史描述',
+          imageUrl: '/mock/pictures/p01.jpg',
+          pictureId: 'p09'
+        })
+      ])
+    )
+    const view = await mountView()
+
+    await view.get('[data-test="ai-prompt"]').setValue('新任务')
+    await view.get('[data-test="generate"]').trigger('click')
+    await flushPromises()
+
+    await view.get('[data-test="history-item"]').trigger('click')
+    await flushPromises()
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p09')
+
+    resolveGenerate('t-new')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p09')
+    expect(aiApi.getTask).not.toHaveBeenCalled()
+  })
+
   it('shows a still-storing note when success has no picture id', async () => {
     vi.mocked(aiApi.getTask).mockResolvedValue(
       taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg' })
