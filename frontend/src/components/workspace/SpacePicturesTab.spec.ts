@@ -147,6 +147,28 @@ describe('SpacePicturesTab', () => {
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
+  it('returns to page 1 after deleting the only picture on page 2', async () => {
+    vi.mocked(pictureApi.listPage).mockImplementation(async (query) =>
+      buildPage(query.current ?? 1, 21)
+    )
+    const wrapper = await mountTab()
+
+    await wrapper.get('[data-test="space-pictures-next"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="space-detail-picture"]')).toHaveLength(1)
+
+    await wrapper.get('[data-test="picture-delete"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(pictureApi.listPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ spaceId: 's01', current: 1 })
+    )
+    expect(wrapper.findAll('[data-test="space-detail-picture"]')).toHaveLength(20)
+    expect(wrapper.find('[data-test="space-pictures-empty"]').exists()).toBe(false)
+  })
+
   it('shows an empty state when the space has no pictures', async () => {
     vi.mocked(pictureApi.listPage).mockResolvedValue({
       current: 1,

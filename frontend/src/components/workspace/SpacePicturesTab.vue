@@ -157,7 +157,10 @@ async function confirmDelete(): Promise<void> {
     await pictureApi.remove(target.id)
     confirmTarget.value = null
     emit('changed')
-    await load(current.value)
+    // 删除当页最后一张后，当前页可能已越界；回退一页，避免空页遮住仍存在的图片。
+    const targetPage =
+      pictures.value.length === 1 && current.value > 1 ? current.value - 1 : current.value
+    await load(targetPage)
   } catch (cause) {
     actionError.value = toMessage(cause, '删除图片失败，请稍后重试')
   } finally {
