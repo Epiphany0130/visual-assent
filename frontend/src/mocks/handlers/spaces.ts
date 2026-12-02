@@ -14,6 +14,29 @@ function fail(code: number, message: string) {
 }
 
 export const spaceHandlers = [
+  http.get('*/api/space/get/vo', ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const id = new URL(request.url).searchParams.get('id')
+    if (!id) return fail(40000, 'id 不能为空')
+    const space = mockSpaces.find((item) => item.id === id)
+    if (!space) return fail(40400, '空间不存在')
+    const isAdmin = session.userRole === 'admin'
+    const isOwner = space.userId === session.id
+    const membership = mockSpaceMembers.find(
+      (item) => item.spaceId === space.id && item.userId === session.id
+    )
+    if (!isAdmin && !isOwner && !membership) return fail(40300, '无权访问该空间')
+
+    const canManage = isAdmin || isOwner || membership?.spaceRole === 'admin'
+    const canEdit = canManage || membership?.spaceRole === 'editor'
+    const permissionList = canEdit
+      ? ['picture:view', 'picture:upload', 'picture:edit', 'picture:delete', ...(canManage ? ['picture:transfer', 'spaceUser:manage'] : [])]
+      : ['picture:view']
+
+    return ok({ ...space, permissionList })
+  }),
+
   http.post('*/api/space/list/page/vo', async ({ request }) => {
     const body = (await request.json()) as SpaceQueryRequest
     const current = Math.max(1, Number(body.current) || 1)

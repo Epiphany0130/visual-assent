@@ -1,4 +1,3 @@
-import { defineComponent, h } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
 
 declare module 'vue-router' {
@@ -9,15 +8,6 @@ declare module 'vue-router' {
     title?: string
   }
 }
-
-/**
- * P2 管理后台的占位视图，只保证账号菜单的后台入口有落点。
- * 用 render 函数而不是 template 字符串，避免依赖运行时模板编译。
- */
-const PlaceholderView = defineComponent({
-  name: 'PlaceholderView',
-  render: () => h('div')
-})
 
 /**
  * 路由表。`isMock` 只影响图片详情：
@@ -72,15 +62,30 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           name: 'spaces',
           component: () => import('@/views/workspace/SpacesView.vue'),
           meta: { requiresAuth: true, title: '我的空间' }
+        },
+        {
+          path: ':id',
+          name: 'space-detail',
+          component: () => import('@/views/workspace/SpaceDetailView.vue'),
+          meta: { requiresAuth: true, title: '空间详情' }
         }
       ]
     },
     {
-      // 管理后台属于 P2，这里只保证账号菜单的后台入口有落点。
+      // P2 管理后台目前只开放用户中心；其余入口在侧边栏标记为 P2。
       path: '/admin',
       name: 'admin',
-      component: PlaceholderView,
-      meta: { requiresAdmin: true, title: '后台' }
+      component: () => import('@/layouts/AdminLayout.vue'),
+      meta: { requiresAdmin: true, title: '后台' },
+      redirect: { name: 'admin-users' },
+      children: [
+        {
+          path: 'users',
+          name: 'admin-users',
+          component: () => import('@/views/admin/AdminUsersView.vue'),
+          meta: { requiresAdmin: true, title: '用户管理' }
+        }
+      ]
     },
     {
       path: '/403',

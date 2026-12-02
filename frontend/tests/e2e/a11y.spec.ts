@@ -37,7 +37,7 @@ test('390px pages do not scroll horizontally', async ({ page }) => {
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page).toHaveURL(/\/spaces$/)
   await expect(page.getByRole('heading', { name: '我的空间' })).toBeVisible()
-  await expect(page.locator('[data-test="space-card"]').first()).toBeVisible()
+  await expect(page.locator('[data-test="space-card-link"]').first()).toBeVisible()
   await expectNoHorizontalOverflow(page)
 })
 

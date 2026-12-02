@@ -1,4 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { vi } from 'vitest'
 import { setActivePinia } from 'pinia'
 import { createTestingPinia } from '@pinia/testing'
@@ -20,6 +21,19 @@ vi.mock('@/api/spaces', () => ({
   spaceUserApi: { listMy: vi.fn().mockResolvedValue([]) }
 }))
 
+async function testRouter() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/spaces', name: 'spaces', component: { template: '<div />' } },
+      { path: '/spaces/:id', name: 'space-detail', component: { template: '<div />' } }
+    ]
+  })
+  await router.push('/spaces')
+  await router.isReady()
+  return router
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
 })
@@ -30,7 +44,8 @@ it('shows owned spaces and creates a new one', async () => {
   const user = useUserStore()
   user.user = { id: '1', userAccount: 'demo', userName: 'Demo', userRole: 'user' }
   user.initialized = true
-  const wrapper = mount(SpacesView, { global: { plugins: [pinia] } })
+  const router = await testRouter()
+  const wrapper = mount(SpacesView, { global: { plugins: [pinia, router] } })
   await flushPromises()
   expect(wrapper.text()).toContain('林的工作室')
   await wrapper.get('[data-test="create-space"]').trigger('click')
@@ -48,7 +63,8 @@ async function mountSpaces() {
   const user = useUserStore()
   user.user = { id: '1', userAccount: 'demo', userName: 'Demo', userRole: 'user' }
   user.initialized = true
-  const wrapper = mount(SpacesView, { global: { plugins: [pinia] } })
+  const router = await testRouter()
+  const wrapper = mount(SpacesView, { global: { plugins: [pinia, router] } })
   await flushPromises()
   return wrapper
 }

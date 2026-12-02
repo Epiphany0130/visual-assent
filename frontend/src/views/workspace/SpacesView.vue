@@ -131,9 +131,9 @@ function openCreate(): void {
 }
 
 /**
- * P0 阶段行为（R2）：创建成功后关闭弹窗、刷新当前 tab 的列表并提示成功。
+ * 创建成功后关闭弹窗、刷新当前 tab 的列表并提示成功。
  * 新空间落在 owned 第 1 页，因此先把分页重置到 1，避免用户停留在后面的页码看不到它。
- * 空间详情页属于 P1，P0 不跳转 `/spaces/:id`；P1 在此改为跳转新空间详情。
+ * 用户点击新空间卡片即可进入只读空间详情（`/spaces/:id`）。
  */
 function handleCreated(): void {
   createOpen.value = false

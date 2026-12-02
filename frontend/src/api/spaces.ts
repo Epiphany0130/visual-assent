@@ -23,6 +23,10 @@ export const spaceApi = {
     return request<string>({ url: '/space/add', method: 'post', data: payload })
   },
 
+  getVO(id: string): Promise<SpaceVO> {
+    return request<SpaceVO>({ url: '/space/get/vo', method: 'get', params: { id } })
+  },
+
   listLevel(): Promise<LevelInfo[]> {
     return request<LevelInfo[]>({ url: '/space/list/level', method: 'get' })
   }

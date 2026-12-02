@@ -30,3 +30,17 @@ describe('routes', () => {
     expect(picture?.meta?.title).toBe('图片详情')
   })
 })
+
+describe('workspace and admin routes', () => {
+  it('exposes a space detail route under the workspace layout', () => {
+    const route = findRoute(createRoutes(true), 'space-detail')
+    expect(route?.meta?.requiresAuth).toBe(true)
+    expect(route?.meta?.title).toBe('空间详情')
+  })
+
+  it('exposes the admin user center', () => {
+    const route = findRoute(createRoutes(true), 'admin-users')
+    expect(route?.meta?.requiresAdmin).toBe(true)
+    expect(route?.meta?.title).toBe('用户管理')
+  })
+})

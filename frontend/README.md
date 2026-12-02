@@ -35,7 +35,7 @@ mock 账号（密码均为 `12345678`）：
 | --- | --- | --- |
 | `demo` | 普通用户 | 有私人/团队空间与公共图库素材 |
 | `team` | 普通用户 | 团队空间主理人 |
-| `admin` | 管理员 | 可进入 P2 后台占位路由 `/admin` |
+| `admin` | 管理员 | 可进入后台用户中心 `/admin/users` |
 | `banned` | 封禁用户 | 验证封禁态：登录页显示封禁提示且不跳转，账户菜单只提供登出，无法进入 `/spaces` |
 
 ## 验证
@@ -47,7 +47,7 @@ pnpm build       # vue-tsc + vite build
 pnpm test:e2e    # Playwright
 ```
 
-E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。Playwright 覆盖 P0 主路径（首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间）以及 390px 无横向滚动、reduced-motion 静态章节和键盘焦点可见性。
+E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。Playwright 覆盖 P0 主路径（首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间 → 空间详情）、个人空间图片入口、admin 用户中心编辑，以及 390px 无横向滚动、reduced-motion 静态章节和键盘焦点可见性。
 
 ## P0 范围
 
@@ -56,6 +56,8 @@ E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。P
 - 图片详情：完整主图、元数据/OCR/AI 信息、下载与分享、日志埋点（mock 公开；真接口模式需登录）
 - 注册 / 登录 / 会话恢复 / 登出、路由守卫与 403/404
 - 我的空间：我创建的 / 我加入的、分页、创建空间（成功后留在 `/spaces`，R2）
+- 空间详情：只读空间图片列表、分页、用量与创建者信息（入口为空间卡片）
+- 管理后台用户中心：`/admin/users` 查看/搜索用户、编辑昵称/简介/头像/角色、新建与删除（最后一名管理员保护）
 - 响应式布局与键盘/焦点可访问性；Mock/真接口由 `VITE_USE_MOCK` 切换
 
 ## Bundle / Arco
@@ -64,8 +66,8 @@ P0 保留 Arco 全量 CSS（`@arco-design/web-vue/dist/arco.css`），构建产�
 
 ## P1 / P2 后续
 
-- P1：空间详情、上传、成员管理、空间分析、AI 生成；创建空间成功后跳转空间详情；Arco CSS 按需引入。
-- P2：管理后台（`/admin` 目前仅为占位路由）、图片流转审批、协作房间。
+- P1：空间上传、成员管理、空间分析、AI 生成；Arco CSS 按需引入。
+- P2：管理后台其余页面（空间/图片/流转/日志/分析）、图片流转审批、协作房间。
 
 ## 已知后端缺口
 

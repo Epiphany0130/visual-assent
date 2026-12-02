@@ -29,6 +29,9 @@ export interface UserVO {
   userAvatar?: string
   userProfile?: string
   userRole?: UserRole
+  createTime?: string
+  editTime?: string
+  updateTime?: string
 }
 
 export interface LoginUserVO {
@@ -52,6 +55,30 @@ export interface RegisterRequest {
   userAccount: string
   userPassword: string
   checkPassword: string
+}
+
+export interface UserQueryRequest extends PageQuery {
+  id?: string
+  userName?: string
+  userAccount?: string
+  userProfile?: string
+  userRole?: UserRole
+}
+
+export interface UserAddRequest {
+  userAccount: string
+  userName?: string
+  userAvatar?: string
+  userProfile?: string
+  userRole?: UserRole
+}
+
+export interface UserUpdateRequest {
+  id: string
+  userName?: string
+  userAvatar?: string
+  userProfile?: string
+  userRole?: UserRole
 }
 
 export interface PictureVO {

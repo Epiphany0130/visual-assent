@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import type { SpaceRole, SpaceVO } from '@/api/types'
 
 const props = defineProps<{
@@ -25,9 +26,11 @@ const roleLabel = computed(() => {
 </script>
 
 <template>
-  <article
+  <RouterLink
     class="space-card"
-    data-test="space-card"
+    data-test="space-card-link"
+    :to="{ name: 'space-detail', params: { id: space.id } }"
+    :aria-label="`进入空间：${space.spaceName}`"
   >
     <header class="space-card__head">
       <h2 class="space-card__name">
@@ -81,7 +84,8 @@ const roleLabel = computed(() => {
         </dd>
       </div>
     </dl>
-  </article>
+    <span class="space-card__enter">进入空间 →</span>
+  </RouterLink>
 </template>
 
 <style scoped lang="scss">
@@ -90,9 +94,29 @@ const roleLabel = computed(() => {
   flex-direction: column;
   gap: 12px;
   padding: 20px;
+  color: inherit;
+  text-decoration: none;
   background: var(--charcoal);
   border: 1px solid var(--ash);
   border-radius: var(--radius-card);
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.space-card:hover {
+  border-color: var(--dusk);
+  transform: translateY(-2px);
+}
+
+.space-card__enter {
+  margin-top: auto;
+  padding-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--volt);
 }
 
 .space-card__head {

@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test'
 
 /**
- * P0 主路径：首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间。
- * mock 账号 demo / 12345678；创建成功后停留在 `/spaces`（R2）。
+ * P0 主路径：首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间 → 空间详情。
+ * mock 账号 demo / 12345678。
  */
 test('guest can browse, log in and create a space', async ({ page }) => {
   await page.goto('/')
@@ -43,11 +43,27 @@ test('guest can browse, log in and create a space', async ({ page }) => {
 
   await expect(dialog).toBeHidden()
   await expect(page.locator('[data-test="space-success"]')).toHaveText('空间创建成功')
-  await expect(
-    page.locator('[data-test="space-card"]').filter({ hasText: 'P0 验收空间' })
-  ).toBeVisible()
-  // P0 创建后不跳空间详情（`/spaces/:id` 属于 P1）。
+  const newCard = page
+    .locator('[data-test="space-card-link"]')
+    .filter({ hasText: 'P0 验收空间' })
+  await expect(newCard).toBeVisible()
+  await newCard.click()
+  await expect(page).toHaveURL(/\/spaces\/s\d+$/)
+  await expect(page.getByRole('heading', { name: 'P0 验收空间' })).toBeVisible()
+  await expect(page.locator('[data-test="space-pictures-empty"]')).toContainText('还没有图片')
+})
+
+test('opens a personal space and lists its pictures', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('账号').fill('demo')
+  await page.getByLabel('密码').fill('12345678')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page).toHaveURL(/\/spaces$/)
+
+  await page.getByRole('link', { name: /Demo 私人空间/ }).first().click()
+  await expect(page).toHaveURL(/\/spaces\/s01$/)
+  await expect(page.getByRole('heading', { name: 'Demo 私人空间' })).toBeVisible()
+  await expect(page.locator('[data-test="space-detail-picture"]').first()).toBeVisible()
 })
 
 /**
