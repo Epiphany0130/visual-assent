@@ -303,6 +303,36 @@ export interface LogAddRequest {
   spaceId?: string
 }
 
+/** 操作日志状态：0 失败、1 成功、2 待审批。 */
+export type LogStatus = 0 | 1 | 2
+
+/** 操作日志视图，`operationDetail` 为后端保存的 JSON 字符串。 */
+export interface LogVO {
+  id: string
+  userId?: string
+  userName?: string
+  operationType?: string
+  targetType?: string
+  targetId?: string
+  targetName?: string
+  ipAddress?: string
+  operationDetail?: string
+  status?: LogStatus
+  operationTime?: string
+}
+
+/** 操作日志分页查询。 */
+export interface LogQueryRequest extends PageQuery {
+  userId?: string
+  userName?: string
+  operationType?: string
+  targetType?: string
+  targetName?: string
+  spaceId?: string
+  status?: LogStatus
+  searchText?: string
+}
+
 /** 空间分析通用请求；`spaceId` 保持字符串长整型。 */
 export interface SpaceAnalysisRequest {
   spaceId: string
