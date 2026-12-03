@@ -64,9 +64,11 @@ E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。P
 - 管理后台用户中心：`/admin/users` 查看/搜索用户、编辑昵称/简介/头像/角色、新建与删除（最后一名管理员保护）
 - 响应式布局与键盘/焦点可访问性；Mock/真接口由 `VITE_USE_MOCK` 切换
 
-## Bundle / Arco
+## Bundle / 性能
 
-当前保留 Arco 全量 CSS（`@arco-design/web-vue/dist/arco.css`），构建产物中约 **399 KB raw / 50 KB gzip**，是首屏最大的单一样式文件。后续计划改用按需引入（`unplugin-vue-components` + `ArcoResolver`），只打包实际使用组件的样式。P0/P1 不做组件/样式删减。
+- 页面全部使用原生元素与 LUMEN 样式，未使用 Arco 组件；已移除 `@arco-design/web-vue/dist/arco.css` 全量样式（约 399 KB raw / 50 KB gzip）及 `styles/arco.scss`。
+- `AnalysisChart` 的 ECharts 运行时改为异步 chunk（`echarts-runtime`，约 552 KB raw / 187 KB gzip），只在图表首次渲染时加载；分析页入口 chunk 保持约 7–9 KB。
+- 路由组件均为懒加载；首页独立 chunk。
 
 ## P1 范围
 
@@ -83,8 +85,8 @@ E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。P
 
 ## P2 后续
 
-- 管理后台其余页面（空间/图片/流转/日志/分析）、图片流转审批、协作房间。
-- Arco CSS 按需引入（当前仍为全量引入）。
+- 管理后台其余页面（空间/图片/流转/日志/分析）、图片流转审批、协作房间已完成。
+- ECharts 已拆为按需异步 chunk；Arco 全量 CSS 已移除。
 
 ## 真接口契约状态
 

@@ -18,22 +18,35 @@ const props = withDefaults(
 
 const chartEl = ref<HTMLElement | null>(null)
 let chart: ECharts | null = null
+let renderToken = 0
+let active = true
 
 function teardown(): void {
+  renderToken += 1
   if (!chart) return
   disposeChart(chart)
   chart = null
 }
 
 async function render(): Promise<void> {
+  const token = ++renderToken
   if (!props.option) {
     teardown()
     return
   }
   // option 从空态切回数据时容器刚被 v-if 挂载，需要等 DOM 就绪再初始化。
   await nextTick()
-  if (!props.option || !chartEl.value) return
-  if (!chart) chart = createChart(chartEl.value)
+  if (!active || token !== renderToken || !props.option || !chartEl.value) return
+  if (!chart) {
+    // ECharts 运行时是异步 chunk；加载期间离开页面时释放刚创建的实例。
+    const instance = await createChart(chartEl.value)
+    if (!active || token !== renderToken || !chartEl.value) {
+      disposeChart(instance)
+      return
+    }
+    chart = instance
+  }
+  if (token !== renderToken) return
   chart.setOption(props.option, true)
 }
 
@@ -48,7 +61,10 @@ onMounted(() => {
   void render()
 })
 
-onBeforeUnmount(teardown)
+onBeforeUnmount(() => {
+  active = false
+  teardown()
+})
 </script>
 
 <template>

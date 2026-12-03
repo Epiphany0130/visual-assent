@@ -216,4 +216,14 @@
 
 - 个人流转历史：后端无列表接口，前端仅保存最近一次流转 ID。
 - AI 服务端历史 / 取消：后端未提供，前端只保留 localStorage。
-- Arco 按需引入：当前仍全量引入，不影响契约。
+- Arco 全量 CSS 已移除（页面未使用 Arco 组件）；ECharts 已拆为图表首次渲染时加载的异步 chunk。
+
+## 15. 2026-12-03 后置优化
+
+| 项 | 结果 |
+| --- | --- |
+| ECharts | `AnalysisChart` 的 ECharts 运行时拆为 `echarts-runtime` 异步 chunk（约 552 KB raw / 187 KB gzip），仅图表首次渲染时加载；分析页路由 chunk 约 7–9 KB |
+| Arco CSS | 页面未使用任何 Arco 组件，移除 `@arco-design/web-vue/dist/arco.css` 与 `styles/arco.scss`（约 399 KB raw / 50 KB gzip） |
+| 协作断线重连 | 真实后端进程重启后：房间显示断开 → 后端恢复 → 点击“重新连接”成功；另一客户端继续显示“Demo 用户 正在编辑”，锁身份未丢失 |
+
+验证：前端 315 个单测、`vue-tsc -b`、`vite build`、全量 Playwright 39 passed / 5 个按设计跳过。

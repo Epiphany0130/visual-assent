@@ -1,7 +1,3 @@
-import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
 import type { ComposeOption, ECharts } from 'echarts/core'
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption } from 'echarts/charts'
 import type {
@@ -9,16 +5,6 @@ import type {
   LegendComponentOption,
   TooltipComponentOption
 } from 'echarts/components'
-
-echarts.use([
-  BarChart,
-  LineChart,
-  PieChart,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-  CanvasRenderer
-])
 
 export type EChartsOption = ComposeOption<
   | BarSeriesOption
@@ -30,9 +16,17 @@ export type EChartsOption = ComposeOption<
 >
 export type { ECharts }
 
-/** 在指定容器上按需创建 ECharts 实例（分析 tab 之外不会加载图表运行时）。 */
-export function createChart(el: HTMLElement): ECharts {
-  return echarts.init(el)
+let runtimePromise: Promise<typeof import('./echarts-runtime')> | null = null
+
+/**
+ * 在指定容器上创建 ECharts 实例。
+ * ECharts 运行时通过动态 import 单独成 chunk，图表首次真正渲染时才下载；
+ * 仅注册分析页实际用到的柱/线/饼图与 grid/legend/tooltip，避免全量引入。
+ */
+export async function createChart(el: HTMLElement): Promise<ECharts> {
+  runtimePromise ??= import('./echarts-runtime')
+  const runtime = await runtimePromise
+  return runtime.initChart(el)
 }
 
 /** 安全销毁图表实例；重复调用或空实例都被忽略。 */

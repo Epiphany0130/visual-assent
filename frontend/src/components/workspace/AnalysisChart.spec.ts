@@ -26,7 +26,7 @@ let chart: { setOption: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.
 beforeEach(() => {
   vi.clearAllMocks()
   chart = { setOption: vi.fn(), dispose: vi.fn() }
-  vi.mocked(createChart).mockReturnValue(chart as never)
+  vi.mocked(createChart).mockResolvedValue(chart as never)
 })
 
 describe('AnalysisChart', () => {
