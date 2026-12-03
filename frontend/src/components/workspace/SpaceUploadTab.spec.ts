@@ -129,6 +129,20 @@ describe('SpaceUploadTab naming flow', () => {
     ).toBe('第一张')
   })
 
+  it('does not claim success when every save fails', async () => {
+    vi.mocked(pictureApi.edit).mockRejectedValueOnce(new Error('网络错误'))
+    const wrapper = mountTab()
+
+    await selectFiles(wrapper, [makeFile('one.png')])
+    await wrapper.get('[data-test="upload-item-name"]').setValue('新名字')
+    await wrapper.get('[data-test="upload-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="upload-submit-message"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="upload-item-name"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="upload-save-error"]').text()).toContain('网络错误')
+  })
+
   it('rejects an empty name before calling the edit api', async () => {
     const wrapper = mountTab()
 

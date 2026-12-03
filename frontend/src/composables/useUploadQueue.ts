@@ -52,7 +52,7 @@ function messageOf(cause: unknown): string {
 export function useUploadQueue<T = unknown>(options: UseUploadQueueOptions<T>): UploadQueue<T> {
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
   const limitBytes = options.limitBytes ?? DEFAULT_LIMIT_BYTES
-  const items = ref<UploadQueueItem<T>[]>([])
+  const items = ref<UploadQueueItem<T>[]>([]) as unknown as Ref<UploadQueueItem<T>[]>
   const running = ref(false)
 
   let sequence = 0
@@ -92,7 +92,7 @@ export function useUploadQueue<T = unknown>(options: UseUploadQueueOptions<T>): 
         item.error = undefined
         item.result = undefined
         try {
-          const result = await options.upload(item.file)
+          const result = (await options.upload(item.file)) as T
           if (token !== runToken) return
           item.result = result
           item.status = 'success'

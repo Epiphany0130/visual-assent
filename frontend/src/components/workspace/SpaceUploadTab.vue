@@ -207,8 +207,13 @@ async function submit(): Promise<void> {
     items.value = items.value.filter((item) => !removedIds.has(item.id))
     emit('uploaded')
   }
-  submitMessage.value =
-    savedCount > 0 ? `已提交 ${savedCount} 张图片信息` : '已清空本次上传'
+  if (savedCount > 0) {
+    submitMessage.value = `已提交 ${savedCount} 张图片信息`
+  } else if (removedIds.size > 0) {
+    submitMessage.value = '已清空本次上传'
+  } else {
+    submitMessage.value = ''
+  }
 }
 
 async function submitUrl(): Promise<void> {
@@ -471,7 +476,9 @@ async function submitUrl(): Promise<void> {
           v-if="draft.error"
           class="space-upload__item-error"
           data-test="upload-save-error"
-        >{{ draft.error }}</p>
+        >
+          {{ draft.error }}
+        </p>
       </li>
     </ul>
 
