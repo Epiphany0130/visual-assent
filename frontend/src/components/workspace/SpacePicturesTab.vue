@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { pictureApi } from '@/api/pictures'
-import type { PictureQueryRequest, PictureVO } from '@/api/types'
+import type { PictureEditRequest, PictureQueryRequest, PictureVO } from '@/api/types'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 import FilterChips from '@/components/business/FilterChips.vue'
 import PictureCard from '@/components/business/PictureCard.vue'
+import PictureEditDialog from '@/components/business/PictureEditDialog.vue'
 import SearchBar from '@/components/business/SearchBar.vue'
 import TransferDialog from '@/components/business/TransferDialog.vue'
 import { hasPermission } from '@/utils/permission'
@@ -33,11 +34,15 @@ const facetTags = ref<string[]>([])
 const confirmTarget = ref<PictureVO | null>(null)
 const deleting = ref(false)
 const actionError = ref<string | null>(null)
+const successMessage = ref('')
+
+const editTarget = ref<PictureVO | null>(null)
 
 const transferTarget = ref<PictureVO | null>(null)
 
 let requestId = 0
 
+const canEdit = computed(() => hasPermission(props.permissions, 'picture:edit'))
 const canDelete = computed(() => hasPermission(props.permissions, 'picture:delete'))
 const canTransfer = computed(() => hasPermission(props.permissions, 'picture:transfer'))
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
@@ -150,11 +155,32 @@ function goPage(page: number): void {
 
 function askDelete(picture: PictureVO): void {
   actionError.value = null
+  successMessage.value = ''
   confirmTarget.value = picture
+}
+
+function askEdit(picture: PictureVO): void {
+  actionError.value = null
+  successMessage.value = ''
+  editTarget.value = picture
+}
+
+/** 保存成功后直接合并到当前列表，避免整页刷新导致翻页/筛选丢失。 */
+function handleEditSaved(payload: PictureEditRequest): void {
+  const target = editTarget.value
+  if (target) {
+    target.name = payload.name ?? target.name
+    target.introduction = payload.introduction ?? target.introduction
+    target.category = payload.category ?? target.category
+    target.tags = payload.tags ?? target.tags
+  }
+  editTarget.value = null
+  successMessage.value = '图片信息已更新'
 }
 
 function askTransfer(picture: PictureVO): void {
   actionError.value = null
+  successMessage.value = ''
   transferTarget.value = picture
 }
 
@@ -236,6 +262,15 @@ onBeforeUnmount(() => {
       {{ actionError }}
     </p>
 
+    <p
+      v-if="successMessage"
+      class="space-pictures__success"
+      data-test="space-pictures-success"
+      role="status"
+    >
+      {{ successMessage }}
+    </p>
+
     <AppSkeleton
       v-if="loading"
       variant="grid"
@@ -276,16 +311,31 @@ onBeforeUnmount(() => {
         >
           流转
         </button>
-        <button
-          v-if="canDelete"
-          type="button"
-          class="space-pictures__delete"
-          data-test="picture-delete"
-          :aria-label="`删除图片：${picture.name}`"
-          @click="askDelete(picture)"
+        <div
+          v-if="canEdit || canDelete"
+          class="space-pictures__actions"
         >
-          删除
-        </button>
+          <button
+            v-if="canEdit"
+            type="button"
+            class="space-pictures__edit"
+            data-test="picture-edit"
+            :aria-label="`编辑图片：${picture.name}`"
+            @click="askEdit(picture)"
+          >
+            编辑
+          </button>
+          <button
+            v-if="canDelete"
+            type="button"
+            class="space-pictures__delete"
+            data-test="picture-delete"
+            :aria-label="`删除图片：${picture.name}`"
+            @click="askDelete(picture)"
+          >
+            删除
+          </button>
+        </div>
       </div>
     </div>
 
@@ -329,6 +379,14 @@ onBeforeUnmount(() => {
       @close="transferTarget = null"
       @submitted="handleTransferSubmitted"
     />
+
+    <PictureEditDialog
+      v-if="editTarget"
+      :open="Boolean(editTarget)"
+      :picture="editTarget"
+      @close="editTarget = null"
+      @saved="handleEditSaved"
+    />
   </section>
 </template>
 
@@ -365,6 +423,17 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 
+.space-pictures__success {
+  padding: 12px 16px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--volt);
+  background: color-mix(in srgb, var(--volt) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--volt) 35%, transparent);
+  border-radius: 8px;
+}
+
 .space-pictures__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
@@ -397,10 +466,16 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--volt) 55%, transparent);
 }
 
-.space-pictures__delete {
+.space-pictures__actions {
   position: absolute;
   top: 10px;
   right: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+.space-pictures__edit,
+.space-pictures__delete {
   padding: 6px 12px;
   font-family: var(--font-mono);
   font-size: 10px;
@@ -412,6 +487,11 @@ onBeforeUnmount(() => {
   transition:
     color 0.2s ease,
     border-color 0.2s ease;
+}
+
+.space-pictures__edit:hover {
+  color: var(--volt);
+  border-color: color-mix(in srgb, var(--volt) 55%, transparent);
 }
 
 .space-pictures__delete:hover {

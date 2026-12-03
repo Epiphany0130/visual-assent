@@ -9,6 +9,7 @@ vi.mock('@/api/pictures', () => ({
   pictureApi: {
     listPage: vi.fn(),
     remove: vi.fn(),
+    edit: vi.fn(),
     tagCategory: vi.fn()
   }
 }))
@@ -69,6 +70,7 @@ beforeEach(() => {
     records: [picture]
   })
   vi.mocked(pictureApi.remove).mockResolvedValue(true)
+  vi.mocked(pictureApi.edit).mockResolvedValue(true)
   vi.mocked(pictureApi.tagCategory).mockResolvedValue({
     tagList: ['暖橙'],
     categoryList: ['建筑']
@@ -215,5 +217,39 @@ describe('SpacePicturesTab', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('黄昏天台 · 暖调')
+  })
+})
+
+describe('SpacePicturesTab editing', () => {
+  it('hides the edit action for a viewer', async () => {
+    const wrapper = await mountTab(['picture:view'])
+
+    expect(wrapper.find('[data-test="picture-edit"]').exists()).toBe(false)
+  })
+
+  it('opens the edit dialog prefilled and updates the card after saving', async () => {
+    const wrapper = await mountTab(['picture:view', 'picture:edit'])
+
+    await wrapper.get('[data-test="picture-edit"]').trigger('click')
+    await flushPromises()
+
+    const nameInput = wrapper.get('[data-test="picture-edit-name"]').element as HTMLInputElement
+    expect(nameInput.value).toBe('黄昏天台 · 暖调')
+
+    await wrapper.get('[data-test="picture-edit-name"]').setValue('改名后的图片')
+    await wrapper.get('[data-test="picture-edit-tags"]').setValue('暖橙, 城市')
+    await wrapper.get('[data-test="picture-edit-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(pictureApi.edit).toHaveBeenCalledWith({
+      id: 'p01',
+      name: '改名后的图片',
+      introduction: '',
+      category: '建筑',
+      tags: ['暖橙', '城市']
+    })
+    expect(wrapper.text()).toContain('改名后的图片')
+    expect(wrapper.get('[data-test="space-pictures-success"]').text()).toContain('图片信息已更新')
+    expect(wrapper.find('[data-test="picture-edit-dialog"]').exists()).toBe(false)
   })
 })
