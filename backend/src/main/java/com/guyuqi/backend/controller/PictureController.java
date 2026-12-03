@@ -25,6 +25,7 @@ import com.guyuqi.backend.model.entity.Picture;
 import com.guyuqi.backend.model.entity.Space;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.enums.PictureReviewStatusEnum;
+import com.guyuqi.backend.model.vo.picture.PictureReviewStatsVO;
 import com.guyuqi.backend.model.vo.picture.PictureTagCategory;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
@@ -450,6 +451,17 @@ public class PictureController {
         pictureTagCategory.setTagList(tagList);
         pictureTagCategory.setCategoryList(categoryList);
         return ResultUtils.success(pictureTagCategory);
+    }
+
+    /**
+     * 管理后台审核统计（待审核数、AI 标记数）。
+     *
+     * @return 审核统计
+     */
+    @GetMapping("/review/stats")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<PictureReviewStatsVO> getReviewStats() {
+        return ResultUtils.success(pictureService.getReviewStats());
     }
 
     /**

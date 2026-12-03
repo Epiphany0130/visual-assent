@@ -1158,3 +1158,42 @@ describe('mock ai save api', () => {
     expect(saved.code).not.toBe(0)
   })
 })
+
+describe('mock picture ai review', () => {
+  async function loginAdmin(): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: 'admin', userPassword: '12345678' })
+    })
+  }
+
+  it('returns pending and AI flagged counts for admins', async () => {
+    await loginAdmin()
+
+    const res = await fetch('http://localhost/api/picture/review/stats')
+    const body = await res.json()
+
+    expect(body.code).toBe(0)
+    expect(body.data.pendingCount).toBeGreaterThan(0)
+    expect(body.data.aiFlaggedCount).toBeGreaterThan(0)
+  })
+
+  it('filters the admin list to AI flagged pictures', async () => {
+    await loginAdmin()
+
+    const res = await fetch('http://localhost/api/picture/list/page', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current: 1, pageSize: 20, aiFlagged: true })
+    })
+    const body = await res.json()
+
+    expect(body.code).toBe(0)
+    expect(body.data.records.length).toBeGreaterThan(0)
+    for (const picture of body.data.records) {
+      expect(picture.reviewStatus).toBe(0)
+      expect(picture.reviewMessage).toContain('AI 审核标记')
+    }
+  })
+})

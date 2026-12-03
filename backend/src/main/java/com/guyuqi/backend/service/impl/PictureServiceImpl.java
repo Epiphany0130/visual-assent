@@ -4,6 +4,9 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONArray;
+import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -28,6 +31,7 @@ import com.guyuqi.backend.model.entity.Picture;
 import com.guyuqi.backend.model.entity.Space;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.enums.PictureReviewStatusEnum;
+import com.guyuqi.backend.model.vo.picture.PictureReviewStatsVO;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.model.vo.user.UserVO;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
@@ -70,6 +74,9 @@ import java.util.stream.Collectors;
 @Service
 public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
     implements PictureService{
+
+    /** AI 审核标记前缀；管理后台用它筛选和统计需要人工复核的图片。 */
+    private static final String AI_FLAG_PREFIX = "AI 审核标记：";
 
     @Resource
     private UserService userService;
@@ -287,6 +294,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         String sortField = pictureQueryRequest.getSortField();
         String sortOrder = pictureQueryRequest.getSortOrder();
         Integer reviewStatus = pictureQueryRequest.getReviewStatus();
+        Boolean aiFlagged = pictureQueryRequest.getAiFlagged();
         String reviewMessage = pictureQueryRequest.getReviewMessage();
         Long reviewerId = pictureQueryRequest.getReviewerId();
         String dominantColor = pictureQueryRequest.getDominantColor();
@@ -319,6 +327,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         queryWrapper.eq(ObjUtil.isNotEmpty(picScale), "picScale", picScale);
         queryWrapper.eq(ObjUtil.isNotEmpty(reviewStatus), "reviewStatus", reviewStatus);
         queryWrapper.like(StrUtil.isNotBlank(reviewMessage), "reviewMessage", reviewMessage);
+        if (Boolean.TRUE.equals(aiFlagged)) {
+            queryWrapper.eq("reviewStatus", PictureReviewStatusEnum.REVIEWING.getValue());
+            queryWrapper.likeRight("reviewMessage", AI_FLAG_PREFIX);
+        }
         queryWrapper.eq(ObjUtil.isNotEmpty(reviewerId), "reviewerId", reviewerId);
         queryWrapper.eq(StrUtil.isNotBlank(dominantColor), "dominantColor", dominantColor);
         queryWrapper.eq(ObjUtil.isNotEmpty(spaceId), "spaceId", spaceId);
@@ -473,10 +485,73 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
             picture.setReviewerId(loginUser.getId());
             picture.setReviewMessage("管理员自动过审");
             picture.setReviewTime(new Date());
-        } else {
-            // 非管理员，创建或编辑都要改为待审核
-            picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
+            return;
         }
+
+        AiModeration moderation = parseAiModeration(picture.getAiAnalysis());
+        if (moderation == null) {
+            // AI 分析失败或历史图片没有审核结果时，保持人工审核兜底。
+            picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
+            picture.setReviewMessage("待人工审核（AI 审核未返回结果）");
+            return;
+        }
+        if (moderation.safe()) {
+            picture.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+            picture.setReviewMessage(limitReviewMessage("AI 审核通过：" + moderation.reason()));
+            picture.setReviewTime(new Date());
+            return;
+        }
+        String categories = StrUtil.isBlank(moderation.categories())
+                ? ""
+                : "（" + moderation.categories() + "）";
+        picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
+        picture.setReviewMessage(limitReviewMessage(AI_FLAG_PREFIX + moderation.reason() + categories));
+        picture.setReviewTime(new Date());
+    }
+
+    @Override
+    public PictureReviewStatsVO getReviewStats() {
+        PictureReviewStatsVO stats = new PictureReviewStatsVO();
+        stats.setPendingCount(this.lambdaQuery()
+                .eq(Picture::getReviewStatus, PictureReviewStatusEnum.REVIEWING.getValue())
+                .count());
+        stats.setAiFlaggedCount(this.lambdaQuery()
+                .eq(Picture::getReviewStatus, PictureReviewStatusEnum.REVIEWING.getValue())
+                .likeRight(Picture::getReviewMessage, AI_FLAG_PREFIX)
+                .count());
+        return stats;
+    }
+
+    private AiModeration parseAiModeration(String aiAnalysis) {
+        if (StrUtil.isBlank(aiAnalysis)) {
+            return null;
+        }
+        try {
+            JSONObject root = JSONUtil.parseObj(aiAnalysis);
+            JSONObject moderation = root.getJSONObject("moderation");
+            if (moderation == null || moderation.get("safe") == null) {
+                return null;
+            }
+            boolean safe = moderation.getBool("safe", false);
+            String reason = StrUtil.blankToDefault(moderation.getStr("reason"),
+                    safe ? "未发现违规内容" : "AI 标记疑似违规内容");
+            JSONArray categories = moderation.getJSONArray("categories");
+            String categoryText = categories == null ? "" : categories.stream()
+                    .map(String::valueOf)
+                    .filter(StrUtil::isNotBlank)
+                    .collect(Collectors.joining("、"));
+            return new AiModeration(safe, reason, categoryText);
+        } catch (Exception e) {
+            log.warn("解析 AI 审核结果失败, aiAnalysis={}", aiAnalysis, e);
+            return null;
+        }
+    }
+
+    private String limitReviewMessage(String message) {
+        return StrUtil.subPre(message, 500);
+    }
+
+    private record AiModeration(boolean safe, String reason, String categories) {
     }
 
     /**

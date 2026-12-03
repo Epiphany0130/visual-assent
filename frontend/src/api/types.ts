@@ -138,6 +138,8 @@ export interface PictureQueryRequest extends PageQuery {
   userId?: string
   dominantColor?: string
   reviewStatus?: number
+  /** 只看被 AI 审核标记、需要人工复核的图片。 */
+  aiFlagged?: boolean
   spaceId?: string
 }
 
@@ -243,6 +245,12 @@ export interface TransferQueryRequest extends PageQuery {
   targetSpaceId?: string
   userId?: string
   reviewStatus?: TransferReviewStatus
+}
+
+/** 管理后台图片审核统计。 */
+export interface PictureReviewStats {
+  pendingCount: number
+  aiFlaggedCount: number
 }
 
 export interface TagCategory {

@@ -94,8 +94,10 @@ function buildPicture(index: number): PictureVO {
       palette: color.name,
       tags
     }),
-    // 每 5 张留 1 张待审核，覆盖后台审核流程。
+    // 每 5 张留 1 张待审核；其中 p11 模拟被 AI 标记为需人工复核。
     reviewStatus: index % 5 === 0 ? 0 : 1,
+    reviewMessage:
+      index === 10 ? 'AI 审核标记：疑似包含政治敏感内容（politics）' : undefined,
     spaceId: SPACE_BY_INDEX.get(index),
     createTime,
     editTime: createTime,

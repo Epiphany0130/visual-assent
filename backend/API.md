@@ -365,6 +365,8 @@
 
 ### `POST /picture/list/page` 👑
 
+支持 `aiFlagged=true` 只看被 AI 标记的待审核图片（管理后台顶部提醒使用）。
+
 管理员分页查询图片列表（返回 `Page<PictureVO>`，可按审核状态与空间筛选；不会强制只返回已过审数据）。
 
 **请求体：** 同分页查询格式 + 以下字段：
@@ -425,6 +427,18 @@
 
 ---
 
+### `GET /picture/review/stats` 👑
+
+管理后台审核统计，用于顶部提醒和图片管理入口红点。
+
+**响应 `data`：**
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| pendingCount | Long | 待人工审核的图片数 |
+| aiFlaggedCount | Long | 被 AI 审核标记、需要优先人工复核的图片数 |
+
+---
+
 ### `POST /picture/review` 👑
 
 管理员审核图片。
@@ -435,6 +449,8 @@
 | id | Long | ✅ | 图片 id |
 | reviewStatus | Integer | ✅ | 1-通过 2-拒绝 |
 | reviewMessage | String | | 审核意见 |
+
+> 上传/编辑时会先做 AI 内容安全审核：未发现色情、暴力、政治敏感等违规内容的图片自动通过；AI 标记有问题的图片保持待审核，`reviewMessage` 以 `AI 审核标记：` 开头；AI 不可用时保持待审核并提示人工审核。
 
 ---
 

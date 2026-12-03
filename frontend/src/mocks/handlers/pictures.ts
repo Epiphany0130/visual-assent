@@ -202,6 +202,10 @@ function filterPictures(body: PictureListBody, includeAllSpaces = false): Pictur
     }
     if (body.userId && picture.userId !== body.userId) return false
     if (body.reviewStatus !== undefined && picture.reviewStatus !== body.reviewStatus) return false
+    if (body.aiFlagged) {
+      if (picture.reviewStatus !== 0) return false
+      if (!picture.reviewMessage?.startsWith('AI 审核标记')) return false
+    }
     if (body.category && picture.category !== body.category) return false
     if (body.tags?.length && !body.tags.every((tag) => picture.tags?.includes(tag))) {
       return false
@@ -329,6 +333,17 @@ export const pictureHandlers = [
     picture.editTime = new Date().toISOString()
     picture.updateTime = picture.editTime
     return ok(true)
+  }),
+
+  http.get('*/api/picture/review/stats', () => {
+    if (!adminSession()) return fail(40100, '无权限')
+    const pending = mockPictures.filter((picture) => picture.reviewStatus === 0)
+    return ok({
+      pendingCount: pending.length,
+      aiFlaggedCount: pending.filter((picture) =>
+        picture.reviewMessage?.startsWith('AI 审核标记')
+      ).length
+    })
   }),
 
   http.post('*/api/picture/review', async ({ request }) => {

@@ -86,6 +86,11 @@ public class PictureQueryRequest extends PageRequest implements Serializable {
     private Integer reviewStatus;
 
     /**
+     * 是否只看被 AI 审核标记的图片
+     */
+    private Boolean aiFlagged;
+
+    /**
      * 审核信息
      */
     private String reviewMessage;

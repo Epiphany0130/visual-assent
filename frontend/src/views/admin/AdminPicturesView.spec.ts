@@ -1,4 +1,5 @@
 import { mount, flushPromises } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminPicturesView from './AdminPicturesView.vue'
 import { pictureApi } from '@/api/pictures'
@@ -29,6 +30,7 @@ const pending: PictureVO = {
   dominantColor: '暖橙',
   userId: 'u01',
   reviewStatus: 0,
+  reviewMessage: 'AI 审核标记：疑似包含政治敏感内容（politics）',
   user: {
     id: 'u01',
     userAccount: 'demo',
@@ -57,8 +59,16 @@ const approved: PictureVO = {
   }
 }
 
-async function mountView() {
-  const wrapper = mount(AdminPicturesView)
+async function mountView(query = '') {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/admin/pictures', name: 'admin-pictures', component: { template: '<div />' } }
+    ]
+  })
+  await router.push(`/admin/pictures${query}`)
+  await router.isReady()
+  const wrapper = mount(AdminPicturesView, { global: { plugins: [router] } })
   await flushPromises()
   return wrapper
 }
@@ -106,6 +116,32 @@ describe('AdminPicturesView', () => {
     )
   })
 
+  it('shows AI flags and can filter to pictures marked by AI review', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.get('[data-test="picture-ai-flag-p06"]').text()).toContain('AI 标记')
+    expect(wrapper.get('[data-test="picture-row-p06"]').text()).toContain('AI 审核标记')
+
+    await wrapper.get('[data-test="picture-ai-filter"]').setValue(true)
+    await wrapper.get('[data-test="picture-filter-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(pictureApi.adminListPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ aiFlagged: true, current: 1 })
+    )
+  })
+
+  it('applies review filters from the admin alert query', async () => {
+    const wrapper = await mountView('?reviewStatus=0&aiFlagged=1')
+
+    expect(pictureApi.adminListPage).toHaveBeenCalledWith(
+      expect.objectContaining({ reviewStatus: 0, aiFlagged: true })
+    )
+    expect(
+      (wrapper.get('[data-test="picture-ai-filter"]').element as HTMLInputElement).checked
+    ).toBe(true)
+  })
+
   it('splits comma separated tags and passes category, space and search text', async () => {
     const wrapper = await mountView()
 
@@ -123,6 +159,17 @@ describe('AdminPicturesView', () => {
         spaceId: 's01',
         searchText: '暖橙'
       })
+    )
+  })
+
+  it('reapplies filters when the admin alert query changes while mounted', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.vm.$router.push('/admin/pictures?reviewStatus=0&aiFlagged=1')
+    await flushPromises()
+
+    expect(pictureApi.adminListPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ reviewStatus: 0, aiFlagged: true, current: 1 })
     )
   })
 

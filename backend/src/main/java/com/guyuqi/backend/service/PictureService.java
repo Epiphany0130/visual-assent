@@ -10,6 +10,7 @@ import com.guyuqi.backend.model.dto.picture.PictureUploadRequest;
 import com.guyuqi.backend.model.entity.Picture;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.guyuqi.backend.model.entity.User;
+import com.guyuqi.backend.model.vo.picture.PictureReviewStatsVO;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.scheduling.annotation.Async;
@@ -52,6 +53,13 @@ public interface PictureService extends IService<Picture> {
      * @return 图片视图对象
      */
     PictureVO getPictureVO(Picture picture, HttpServletRequest request);
+
+    /**
+     * 获取管理后台审核统计。
+     *
+     * @return 待审核数与 AI 标记数
+     */
+    PictureReviewStatsVO getReviewStats();
 
     /**
      * 分页获取图片封装

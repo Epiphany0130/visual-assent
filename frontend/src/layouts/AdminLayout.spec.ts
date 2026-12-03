@@ -2,9 +2,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminLayout from './AdminLayout.vue'
+import { pictureApi } from '@/api/pictures'
 import { createRoutes } from '@/router/routes'
+
+vi.mock('@/api/pictures', () => ({
+  pictureApi: { reviewStats: vi.fn() }
+}))
 
 const Stub = { render: () => null }
 
@@ -52,6 +57,10 @@ async function mountLayout() {
   return { wrapper, router }
 }
 
+beforeEach(() => {
+  vi.mocked(pictureApi.reviewStats).mockResolvedValue({ pendingCount: 0, aiFlaggedCount: 0 })
+})
+
 describe('AdminLayout', () => {
   it('renders the six admin sections and keeps the public entries', async () => {
     const { wrapper } = await mountLayout()
@@ -74,6 +83,23 @@ describe('AdminLayout', () => {
     expect(wrapper.get('[data-test="admin-nav-users"]').classes()).not.toContain(
       'router-link-active'
     )
+  })
+
+  it('shows a prominent review alert and sidebar badge for pending pictures', async () => {
+    vi.mocked(pictureApi.reviewStats).mockResolvedValue({ pendingCount: 5, aiFlaggedCount: 2 })
+    const { wrapper } = await mountLayout()
+
+    expect(pictureApi.reviewStats).toHaveBeenCalled()
+    const alert = wrapper.get('[data-test="admin-review-alert"]')
+    expect(alert.text()).toContain('5')
+    expect(alert.text()).toContain('2')
+    expect(alert.text()).toContain('AI 标记')
+    expect(wrapper.get('[data-test="admin-review-badge"]').text()).toBe('5')
+
+    const links = alert.findAll('a')
+    expect(links).toHaveLength(0)
+    expect(alert.attributes('href')).toContain('reviewStatus=0')
+    expect(alert.attributes('href')).toContain('aiFlagged=1')
   })
 
   it('shows the breadcrumb with the admin title and current page title', async () => {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { pictureApi } from '@/api/pictures'
+import type { PictureReviewStats } from '@/api/types'
 import AccountMenu from '@/components/business/AccountMenu.vue'
 import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
 
@@ -18,6 +20,35 @@ const navItems = [
 const breadcrumb = computed(() => {
   const title = route.meta.title
   return title && title !== '后台' ? `后台 / ${title}` : '后台'
+})
+
+const reviewStats = ref<PictureReviewStats>({ pendingCount: 0, aiFlaggedCount: 0 })
+let statsTimer: ReturnType<typeof setInterval> | null = null
+
+const reviewLink = computed(() => ({
+  name: 'admin-pictures',
+  query:
+    reviewStats.value.aiFlaggedCount > 0
+      ? { reviewStatus: '0', aiFlagged: '1' }
+      : { reviewStatus: '0' }
+}))
+
+async function loadReviewStats(): Promise<void> {
+  try {
+    reviewStats.value = await pictureApi.reviewStats()
+  } catch {
+    // 统计接口失败不影响后台其他功能，保留上一次结果。
+  }
+}
+
+onMounted(() => {
+  void loadReviewStats()
+  statsTimer = setInterval(() => void loadReviewStats(), 30_000)
+})
+
+onBeforeUnmount(() => {
+  if (statsTimer) clearInterval(statsTimer)
+  statsTimer = null
 })
 </script>
 
@@ -47,6 +78,13 @@ const breadcrumb = computed(() => {
           :to="{ name: item.name }"
         >
           {{ item.label }}
+          <span
+            v-if="item.name === 'admin-pictures' && reviewStats.pendingCount > 0"
+            class="admin-sidebar__badge"
+            :data-test="`admin-review-badge`"
+          >
+            {{ reviewStats.pendingCount }}
+          </span>
         </RouterLink>
       </nav>
 
@@ -66,6 +104,22 @@ const breadcrumb = computed(() => {
       >
         {{ breadcrumb }}
       </nav>
+      <RouterLink
+        v-if="reviewStats.pendingCount > 0"
+        class="admin-review-alert"
+        :class="{ 'admin-review-alert--flagged': reviewStats.aiFlaggedCount > 0 }"
+        :to="reviewLink"
+        data-test="admin-review-alert"
+      >
+        <span class="admin-review-alert__dot" />
+        <span class="admin-review-alert__text">
+          <strong>{{ reviewStats.pendingCount }}</strong> 张图片待审核
+          <template v-if="reviewStats.aiFlaggedCount > 0">
+            ，其中 <strong>{{ reviewStats.aiFlaggedCount }}</strong> 张被 AI 标记，需优先复核
+          </template>
+        </span>
+        <span class="admin-review-alert__action">去处理 →</span>
+      </RouterLink>
       <SessionErrorBanner />
       <RouterView />
     </main>
@@ -169,6 +223,68 @@ const breadcrumb = computed(() => {
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--dusk);
+}
+
+.admin-review-alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 20px;
+  padding: 14px 18px;
+  font-size: 13px;
+  color: var(--bone);
+  background: color-mix(in srgb, var(--ember) 12%, var(--charcoal));
+  border: 1px solid color-mix(in srgb, var(--ember) 55%, transparent);
+  border-radius: var(--radius-card);
+}
+
+.admin-review-alert--flagged {
+  background: color-mix(in srgb, var(--rust) 18%, var(--charcoal));
+  border-color: color-mix(in srgb, var(--ember) 70%, transparent);
+}
+
+.admin-review-alert__dot {
+  width: 8px;
+  height: 8px;
+  background: var(--ember);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ember) 18%, transparent);
+}
+
+.admin-review-alert__text {
+  flex: 1;
+  min-width: 200px;
+  line-height: 1.6;
+}
+
+.admin-review-alert__text strong {
+  color: var(--ember);
+}
+
+.admin-review-alert__action {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--haze);
+}
+
+.admin-review-alert:hover {
+  border-color: var(--ember);
+}
+
+.admin-sidebar__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--night);
+  background: var(--ember);
+  border-radius: var(--radius-pill);
 }
 
 .admin-main :deep(.session-error) {

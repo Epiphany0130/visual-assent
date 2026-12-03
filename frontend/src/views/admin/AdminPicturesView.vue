@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import type {
   PictureBatchFetchRequest,
   PictureQueryRequest,
@@ -15,6 +16,9 @@ import AdminPager from '@/components/admin/AdminPager.vue'
 
 const PAGE_SIZE = 10
 const MAX_BATCH_COUNT = 20
+const AI_FLAG_PREFIX = 'AI 审核标记'
+
+const route = useRoute()
 
 const REVIEW_LABELS: Record<number, string> = {
   0: '待审核',
@@ -34,6 +38,7 @@ const nameQuery = ref('')
 const categoryQuery = ref('')
 const tagsQuery = ref('')
 const reviewFilter = ref('')
+const aiFlaggedFilter = ref(false)
 const userQuery = ref('')
 const spaceQuery = ref('')
 const searchQuery = ref('')
@@ -84,6 +89,10 @@ function reviewLabel(status?: number): string {
   return REVIEW_LABELS[status ?? 0] ?? '待审核'
 }
 
+function isAiFlagged(picture: PictureVO): boolean {
+  return picture.reviewMessage?.startsWith(AI_FLAG_PREFIX) ?? false
+}
+
 function reviewClass(status?: number): string {
   if (status === 1) return 'picture-status--approved'
   if (status === 2) return 'picture-status--rejected'
@@ -121,6 +130,7 @@ async function load(): Promise<void> {
       category: categoryQuery.value.trim() || undefined,
       tags: parseTags(tagsQuery.value).length ? parseTags(tagsQuery.value) : undefined,
       reviewStatus: reviewFilter.value === '' ? undefined : Number(reviewFilter.value),
+      aiFlagged: aiFlaggedFilter.value || undefined,
       userId: userQuery.value.trim() || undefined,
       spaceId: spaceQuery.value.trim() || undefined,
       searchText: searchQuery.value.trim() || undefined
@@ -148,6 +158,7 @@ function clearFilters(): void {
   categoryQuery.value = ''
   tagsQuery.value = ''
   reviewFilter.value = ''
+  aiFlaggedFilter.value = false
   userQuery.value = ''
   spaceQuery.value = ''
   searchQuery.value = ''
@@ -302,9 +313,29 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
+function applyQueryFilters(): void {
+  const reviewStatus = route.query.reviewStatus
+  reviewFilter.value =
+    typeof reviewStatus === 'string' && ['0', '1', '2'].includes(reviewStatus)
+      ? reviewStatus
+      : ''
+  aiFlaggedFilter.value = route.query.aiFlagged === '1'
+}
+
 onMounted(() => {
+  applyQueryFilters()
   void load()
 })
+
+// 已在图片管理页时点击顶部提醒，只改 query 不会重新挂载，需要重新应用筛选。
+watch(
+  () => [route.query.reviewStatus, route.query.aiFlagged],
+  () => {
+    applyQueryFilters()
+    current.value = 1
+    void load()
+  }
+)
 </script>
 
 <template>
@@ -394,6 +425,14 @@ onMounted(() => {
             已拒绝
           </option>
         </select>
+      </label>
+      <label class="admin-field admin-field--checkbox">
+        <input
+          v-model="aiFlaggedFilter"
+          data-test="picture-ai-filter"
+          type="checkbox"
+        >
+        <span>只看 AI 标记待复核</span>
       </label>
       <label class="admin-field">
         <span>上传者 ID</span>
@@ -516,6 +555,20 @@ onMounted(() => {
               >
                 {{ reviewLabel(picture.reviewStatus) }}
               </span>
+              <span
+                v-if="isAiFlagged(picture)"
+                class="picture-ai-flag"
+                :title="picture.reviewMessage"
+                :data-test="`picture-ai-flag-${picture.id}`"
+              >
+                AI 标记
+              </span>
+              <p
+                v-if="picture.reviewStatus === 0 && picture.reviewMessage"
+                class="picture-review-message"
+              >
+                {{ picture.reviewMessage }}
+              </p>
             </td>
             <td>{{ uploaderName(picture) }}</td>
             <td>{{ spaceLabel(picture) }}</td>
@@ -1250,5 +1303,45 @@ onMounted(() => {
   .picture-facts__row {
     grid-template-columns: 72px 1fr;
   }
+}
+</style>
+
+<style scoped lang="scss">
+.admin-field--checkbox {
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+  align-self: end;
+  padding-bottom: 10px;
+  text-transform: none;
+}
+
+.admin-field--checkbox input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--volt);
+}
+
+.picture-ai-flag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--night);
+  background: var(--ember);
+  border-radius: var(--radius-pill);
+}
+
+.picture-review-message {
+  max-width: 260px;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--haze);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

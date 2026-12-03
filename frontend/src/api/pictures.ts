@@ -9,6 +9,7 @@ import type {
   PictureEditRequest,
   PictureQueryRequest,
   PictureReviewRequest,
+  PictureReviewStats,
   PictureUploadFileRequest,
   PictureUploadUrlRequest,
   PictureVO,
@@ -63,6 +64,11 @@ export const pictureApi = {
   /** 管理员审核：`reviewStatus` 1 通过、2 拒绝。 */
   review(payload: PictureReviewRequest): Promise<boolean> {
     return request<boolean>({ url: '/picture/review', method: 'post', data: payload })
+  },
+
+  /** 管理后台审核统计：待审核数、AI 标记数。 */
+  reviewStats(): Promise<PictureReviewStats> {
+    return request<PictureReviewStats>({ url: '/picture/review/stats', method: 'get' })
   },
 
   /** 按搜索词批量抓取图片，返回本次抓取数量。 */

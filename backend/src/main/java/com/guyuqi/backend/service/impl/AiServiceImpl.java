@@ -39,8 +39,17 @@ public class AiServiceImpl implements AiService {
               "dominantHex": "#RRGGBB 格式的主色值",
               "colors": [
                 {"name": "颜色中文名", "hex": "#RRGGBB", "ratio": 0.5}
-              ]
+              ],
+              "moderation": {
+                "safe": true,
+                "reason": "未发现色情、暴力、政治敏感等违规内容",
+                "categories": []
+              }
             }
+
+            同时进行内容安全审核：判断图片是否包含色情/裸露、暴力血腥、政治敏感、违法违规、仇恨歧视等内容。
+            safe=false 时 categories 从 ["porn","violence","politics","illegal","hate"] 中选取适用项，reason 用一句中文说明；
+            safe=true 时 categories 为空数组。
             """;
 
     /**
@@ -83,6 +92,16 @@ public class AiServiceImpl implements AiService {
             aiAnalysis.set("tags", json.get("tags"));
             aiAnalysis.set("style", json.getStr("style"));
             aiAnalysis.set("scene", json.getStr("scene"));
+
+            // 内容安全审核结果随一次视觉分析一起返回，避免上传时重复调用模型。
+            JSONObject moderation = json.getJSONObject("moderation");
+            if (moderation != null && moderation.get("safe") != null) {
+                JSONObject normalizedModeration = new JSONObject();
+                normalizedModeration.set("safe", moderation.getBool("safe", false));
+                normalizedModeration.set("reason", moderation.getStr("reason"));
+                normalizedModeration.set("categories", moderation.get("categories"));
+                aiAnalysis.set("moderation", normalizedModeration);
+            }
             result.put("aiAnalysis", aiAnalysis.toString());
 
             // 颜色相关：模型输出不可信，统一归一化为 #RRGGBB 后再交给业务层。
