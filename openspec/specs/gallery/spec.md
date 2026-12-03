@@ -7,19 +7,19 @@
 ## Requirements
 
 ### Requirement: 图库浏览与分页
-The public gallery SHALL display pictures in a responsive grid or waterfall, SHALL request at most 20 records per page, and SHALL support both incremental loading and page navigation without losing the current scroll context.
+The public gallery SHALL display pictures in a responsive grid or waterfall, SHALL request at most 20 records per page, and SHALL use explicit pagination (previous/next and page numbers) instead of infinite scrolling. Changing page SHALL update the `page` URL parameter and render only that page of records.
 
 #### Scenario: 首屏加载
 - **WHEN** a visitor opens the gallery
 - **THEN** the first page renders with skeleton placeholders followed by picture cards
 
-#### Scenario: 触底加载更多
-- **WHEN** the visitor scrolls near the end of the loaded pictures and more records exist
-- **THEN** the next page is requested and appended without resetting the existing cards
+#### Scenario: 分页导航
+- **WHEN** the visitor clicks a page number or the next/previous control
+- **THEN** only the selected page of records is requested and rendered, and the URL carries the matching `page` parameter
 
-#### Scenario: 没有更多数据
-- **WHEN** the last page has been loaded
-- **THEN** the gallery shows an end-of-list state instead of requesting again
+#### Scenario: 最后一页
+- **WHEN** the visitor is on the last page
+- **THEN** the next control is disabled and no further page is requested
 
 #### Scenario: 图库为空
 - **WHEN** the public gallery returns zero pictures

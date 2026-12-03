@@ -20,3 +20,19 @@ test('gallery restores search and sort from the URL and writes searches back', a
   await search.press('Enter')
   await expect(page).toHaveURL(/q=/)
 })
+
+test('gallery paginates with explicit page controls', async ({ page }) => {
+  await page.goto('/gallery')
+  await expect(page.locator('[data-test="gallery-pager"]')).toContainText('第 1 / 2 页')
+  await expect(page.locator('[data-test="picture-card"]')).toHaveCount(20)
+
+  await page.locator('[data-test="gallery-next"]').click()
+  await expect(page).toHaveURL(/page=2/)
+  await expect(page.locator('[data-test="gallery-pager"]')).toContainText('第 2 / 2 页')
+  await expect(page.locator('[data-test="picture-card"]')).toHaveCount(12)
+  await expect(page.locator('[data-test="gallery-next"]')).toBeDisabled()
+
+  await page.locator('[data-test="gallery-page-1"]').click()
+  await expect(page).not.toHaveURL(/page=2/)
+  await expect(page.locator('[data-test="gallery-pager"]')).toContainText('第 1 / 2 页')
+})

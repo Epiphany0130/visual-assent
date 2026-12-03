@@ -34,38 +34,6 @@ function page(records: PictureVO[], total = records.length, current = 1): Page<P
 
 const firstPage = page([record('p01', '混凝土美术馆', { tags: ['建筑'], category: '建筑' })])
 
-type ObserverCallback = (entries: IntersectionObserverEntry[], observer: IntersectionObserver) => void
-let intersectionCallback: ObserverCallback | null = null
-
-class ControlledIntersectionObserver {
-  static observeCalls = 0
-  static unobserveCalls = 0
-
-  constructor(callback: ObserverCallback) {
-    intersectionCallback = callback
-  }
-
-  observe(): void {
-    ControlledIntersectionObserver.observeCalls += 1
-  }
-
-  unobserve(): void {
-    ControlledIntersectionObserver.unobserveCalls += 1
-  }
-
-  disconnect(): void {}
-  takeRecords(): IntersectionObserverEntry[] {
-    return []
-  }
-}
-
-function triggerSentinel(): void {
-  intersectionCallback?.(
-    [{ isIntersecting: true } as IntersectionObserverEntry],
-    {} as IntersectionObserver
-  )
-}
-
 function createGalleryRouter() {
   return createRouter({
     history: createMemoryHistory(),
@@ -92,10 +60,6 @@ async function mountSettledGallery(path = '/gallery') {
 }
 
 beforeEach(() => {
-  intersectionCallback = null
-  ControlledIntersectionObserver.observeCalls = 0
-  ControlledIntersectionObserver.unobserveCalls = 0
-  vi.stubGlobal('IntersectionObserver', ControlledIntersectionObserver)
   vi.mocked(pictureApi.listPage).mockReset()
   vi.mocked(pictureApi.listPage).mockResolvedValue(firstPage)
   vi.mocked(pictureApi.searchColor).mockReset()
@@ -127,11 +91,10 @@ it('restores filters and the current page from the URL', async () => {
     '/gallery?q=霓虹&category=海报&tags=热门,高清&sort=ascend&page=2'
   )
 
-  expect(vi.mocked(pictureApi.listPage)).toHaveBeenCalledTimes(2)
-  expect(vi.mocked(pictureApi.listPage)).toHaveBeenNthCalledWith(
-    1,
+  expect(vi.mocked(pictureApi.listPage)).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(pictureApi.listPage)).toHaveBeenCalledWith(
     expect.objectContaining({
-      current: 1,
+      current: 2,
       pageSize: 20,
       searchText: '霓虹',
       category: '海报',
@@ -140,11 +103,6 @@ it('restores filters and the current page from the URL', async () => {
       sortOrder: 'ascend'
     })
   )
-  expect(vi.mocked(pictureApi.listPage)).toHaveBeenNthCalledWith(
-    2,
-    expect.objectContaining({ current: 2, pageSize: 20 })
-  )
-  expect(wrapper.text()).toContain('第1页')
   expect(wrapper.text()).toContain('第2页')
   expect((wrapper.get('[data-test="search"]').element as HTMLInputElement).value).toBe('霓虹')
   expect((wrapper.get('[data-test="sort"]').element as HTMLSelectElement).value).toBe('ascend')
@@ -229,42 +187,47 @@ it('discards a stale response when filters change mid-flight', async () => {
   expect(wrapper.text()).not.toContain('旧结果')
 })
 
-it('appends the next page when the sentinel intersects', async () => {
+it('paginates with prev/next and page numbers', async () => {
   vi.mocked(pictureApi.listPage).mockImplementation(async (query) => {
     const current = query.current ?? 1
-    return page([record(`p0${current}`, current === 1 ? '第一张' : '第二张')], 2, current)
+    return page([record(`p${current}`, `第${current}页`)], 40, current)
   })
   const { router, wrapper } = await mountSettledGallery()
-  expect(wrapper.text()).toContain('第一张')
+  expect(wrapper.text()).toContain('第1页')
+  expect(wrapper.get('[data-test="gallery-count"]').text()).toContain('40')
 
-  triggerSentinel()
+  await wrapper.get('[data-test="gallery-next"]').trigger('click')
   await flushPromises()
 
-  expect(wrapper.text()).toContain('第二张')
+  expect(wrapper.text()).toContain('第2页')
   expect(vi.mocked(pictureApi.listPage)).toHaveBeenLastCalledWith(
     expect.objectContaining({ current: 2, pageSize: 20 })
   )
   expect(router.currentRoute.value.query.page).toBe('2')
-})
 
-it('does not auto-retry a failed load-more request', async () => {
-  vi.mocked(pictureApi.listPage)
-    .mockResolvedValueOnce(page([record('p01', '第一张')], 2))
-    .mockRejectedValueOnce(new Error('翻页失败'))
-  const { wrapper } = await mountSettledGallery()
-  const observesAfterLoad = ControlledIntersectionObserver.observeCalls
-
-  triggerSentinel()
+  await wrapper.get('[data-test="gallery-page-1"]').trigger('click')
   await flushPromises()
-
-  expect(vi.mocked(pictureApi.listPage)).toHaveBeenCalledTimes(2)
-  expect(wrapper.get('[role="alert"]').text()).toContain('翻页失败')
-  expect(wrapper.text()).toContain('第一张')
-  expect(ControlledIntersectionObserver.observeCalls).toBe(observesAfterLoad)
-  expect(ControlledIntersectionObserver.unobserveCalls).toBe(1)
+  expect(wrapper.text()).toContain('第1页')
+  expect(router.currentRoute.value.query.page).toBeUndefined()
 })
 
-it('shows the skeleton while loading and an end-of-list state when complete', async () => {
+it('shows an error when a page fails and retries the same page', async () => {
+  vi.mocked(pictureApi.listPage)
+    .mockResolvedValueOnce(page([record('p01', '第一张')], 40, 1))
+    .mockRejectedValueOnce(new Error('翻页失败'))
+    .mockResolvedValueOnce(page([record('p02', '第二张')], 40, 2))
+  const { wrapper } = await mountSettledGallery()
+
+  await wrapper.get('[data-test="gallery-next"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('翻页失败')
+
+  await wrapper.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('第二张')
+})
+
+it('shows the skeleton while loading and the pager when complete', async () => {
   const pending: Array<(value: Page<PictureVO>) => void> = []
   vi.mocked(pictureApi.listPage).mockImplementation(
     () => new Promise<Page<PictureVO>>((resolve) => pending.push(resolve))
@@ -273,11 +236,11 @@ it('shows the skeleton while loading and an end-of-list state when complete', as
   expect(wrapper.find('.app-skeleton').exists()).toBe(true)
   expect(pending).toHaveLength(1)
 
-  pending[0](firstPage)
+  pending[0](page([record('p01', '混凝土美术馆')], 40))
   await flushPromises()
 
   expect(wrapper.find('.app-skeleton').exists()).toBe(false)
-  expect(wrapper.get('[data-test="end-of-list"]').text()).toContain('1')
+  expect(wrapper.get('[data-test="gallery-pager"]').text()).toContain('第 1 / 2 页')
 })
 
 it('shows the empty state when the public gallery has no pictures', async () => {
