@@ -19,6 +19,7 @@ const NAV = [
   { name: 'admin-spaces', path: '/admin/spaces', label: '空间管理' },
   { name: 'admin-transfers', path: '/admin/transfers', label: '流转审批' },
   { name: 'admin-logs', path: '/admin/logs', label: '操作日志' },
+  { name: 'admin-ai-logs', path: '/admin/ai-logs', label: '生图日志' },
   { name: 'admin-analyze', path: '/admin/analyze', label: '全站分析' }
 ] as const
 

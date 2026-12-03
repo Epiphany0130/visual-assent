@@ -1,15 +1,20 @@
 package com.guyuqi.backend.controller;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.guyuqi.backend.annotation.AuthCheck;
 import com.guyuqi.backend.common.BaseResponse;
 import com.guyuqi.backend.common.ResultUtils;
 import com.guyuqi.backend.exception.ErrorCode;
+import com.guyuqi.backend.constant.UserConstant;
 import com.guyuqi.backend.exception.ThrowUtils;
 import com.guyuqi.backend.model.dto.ai.AiGenerateSaveRequest;
+import com.guyuqi.backend.model.dto.ai.AiGenerateTaskQueryRequest;
 import com.guyuqi.backend.model.dto.ai.ImageGenerateRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
 import com.guyuqi.backend.model.entity.User;
+import com.guyuqi.backend.model.vo.ai.AiGenerateTaskVO;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.service.AiGenerateService;
 import com.guyuqi.backend.service.UserService;
@@ -71,6 +76,18 @@ public class AiGenerateController {
         User loginUser = userService.getLoginUser(request);
         Long taskId = aiGenerateService.submitImageGenerateTask(loginUser.getId(), prompt, width, height);
         return ResultUtils.success(taskId);
+    }
+
+    /**
+     * 管理后台分页查询生图任务日志。
+     *
+     * @param request 查询条件
+     * @return 任务日志分页
+     */
+    @PostMapping("/task/list/page")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<Page<AiGenerateTaskVO>> listTaskPage(@RequestBody AiGenerateTaskQueryRequest request) {
+        return ResultUtils.success(aiGenerateService.listTaskPage(request));
     }
 
     /**

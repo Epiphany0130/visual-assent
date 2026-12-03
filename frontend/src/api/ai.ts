@@ -1,6 +1,14 @@
-import { request } from './client'
+import { clampPageSize, request } from './client'
+import { normalizePage, type RawPage } from './page'
 import { normalizePicture } from './normalize'
-import type { AiGenerateRequest, AiTaskStatus, PictureVO } from './types'
+import type {
+  AiGenerateRequest,
+  AiTaskLogQueryRequest,
+  AiTaskLogVO,
+  AiTaskStatus,
+  Page,
+  PictureVO
+} from './types'
 
 /** 后端任务字段为 Long；前端统一保持字符串 ID。 */
 interface RawAiTaskStatus extends Omit<AiTaskStatus, 'taskId' | 'pictureId'> {
@@ -13,6 +21,23 @@ function normalizeTask(raw: RawAiTaskStatus): AiTaskStatus {
   if (raw.imageUrl !== undefined) task.imageUrl = raw.imageUrl
   if (raw.errorMsg !== undefined) task.errorMsg = raw.errorMsg
   if (raw.pictureId != null) task.pictureId = String(raw.pictureId)
+  return task
+}
+
+interface RawAiTaskLog extends Omit<AiTaskLogVO, 'id' | 'userId' | 'pictureId'> {
+  id: string | number
+  userId: string | number
+  pictureId?: string | number
+}
+
+function normalizeTaskLog(raw: RawAiTaskLog): AiTaskLogVO {
+  const { id, userId, pictureId, ...rest } = raw
+  const task: AiTaskLogVO = {
+    ...rest,
+    id: String(id),
+    userId: String(userId)
+  }
+  if (pictureId != null) task.pictureId = String(pictureId)
   return task
 }
 
@@ -51,6 +76,17 @@ export const aiApi = {
       data: spaceId ? { spaceId } : {}
     })
     return normalizePicture(picture)
+  },
+
+  /** 管理后台分页查询生图任务日志。 */
+  async adminListTasks(query: AiTaskLogQueryRequest): Promise<Page<AiTaskLogVO>> {
+    const raw = await request<RawPage<RawAiTaskLog>>({
+      url: '/ai/generate/task/list/page',
+      method: 'post',
+      data: { ...query, pageSize: clampPageSize(query.pageSize) }
+    })
+    const page = normalizePage(raw)
+    return { ...page, records: page.records.map(normalizeTaskLog) }
   },
 
   /** 放弃保存并清理临时图片。 */

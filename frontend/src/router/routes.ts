@@ -129,6 +129,12 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           meta: { requiresAdmin: true, title: '操作日志' }
         },
         {
+          path: 'ai-logs',
+          name: 'admin-ai-logs',
+          component: () => import('@/views/admin/AdminAiLogsView.vue'),
+          meta: { requiresAdmin: true, title: '生图日志' }
+        },
+        {
           path: 'analyze',
           name: 'admin-analyze',
           component: () => import('@/views/admin/AdminAnalyzeView.vue'),

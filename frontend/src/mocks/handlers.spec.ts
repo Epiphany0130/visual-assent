@@ -1243,3 +1243,44 @@ describe('mock picture batch review', () => {
     expect(mockPictures.find((picture) => picture.id === 'p21')?.reviewStatus).toBe(0)
   })
 })
+
+describe('mock admin ai task logs', () => {
+  async function login(account: string): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: account, userPassword: '12345678' })
+    })
+  }
+
+  async function list(body: unknown): Promise<any> {
+    const res = await fetch('http://localhost/api/ai/generate/task/list/page', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  it('returns ai task logs with user names and filters', async () => {
+    await login('admin')
+
+    const all = await list({ current: 1, pageSize: 10 })
+    expect(all.code).toBe(0)
+    expect(all.data.records.length).toBeGreaterThan(0)
+    expect(all.data.records[0].userName).toBeTruthy()
+
+    const filtered = await list({ current: 1, pageSize: 10, searchText: '票根' })
+    expect(filtered.code).toBe(0)
+    expect(filtered.data.records).toHaveLength(1)
+    expect(filtered.data.records[0].status).toBe(4)
+  })
+
+  it('forbids non-admin users from reading ai task logs', async () => {
+    await login('demo')
+
+    const body = await list({ current: 1, pageSize: 10 })
+
+    expect(body.code).toBe(40100)
+  })
+})

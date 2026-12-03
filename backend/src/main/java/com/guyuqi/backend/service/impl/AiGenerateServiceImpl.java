@@ -4,6 +4,9 @@ import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import cn.hutool.json.JSONObject;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.ThrowUtils;
@@ -11,6 +14,7 @@ import com.guyuqi.backend.manager.CosManager;
 import com.guyuqi.backend.manager.ai.TencentImageGenerateManager;
 import com.guyuqi.backend.manager.upload.AiPictureUpload;
 import com.guyuqi.backend.mapper.AiGenerateTaskMapper;
+import com.guyuqi.backend.model.dto.ai.AiGenerateTaskQueryRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
 import com.guyuqi.backend.model.dto.picture.PictureUploadRequest;
@@ -19,17 +23,25 @@ import com.guyuqi.backend.model.entity.AiGenerateTask;
 import com.guyuqi.backend.model.entity.Picture;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
+import com.guyuqi.backend.model.vo.ai.AiGenerateTaskVO;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.service.AiGenerateService;
 import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
+import com.guyuqi.backend.service.UserService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -59,6 +71,9 @@ public class AiGenerateServiceImpl implements AiGenerateService {
 
     @Resource
     private LogService logService;
+
+    @Resource
+    private UserService userService;
 
     private static final String SYSTEM_PROMPT = """
             你是一个专业的 AI 绘图 prompt 优化助手。你的任务是将用户简单的图片描述，优化为一段更详细、更专业的 AI 绘图 prompt。
@@ -281,9 +296,13 @@ public class AiGenerateServiceImpl implements AiGenerateService {
         ThrowUtils.throwIf(task.getStatus() == null || task.getStatus() != 2,
                 ErrorCode.OPERATION_ERROR, "任务尚未生成完成，无法放弃");
         cleanupGeneratedImage(task.getImageUrl());
-        task.setStatus(4);
-        task.setImageUrl(null);
-        aiGenerateTaskMapper.updateById(task);
+        // updateById 默认忽略 null 字段，放弃时必须显式清空 imageUrl/pictureId。
+        aiGenerateTaskMapper.update(null, new LambdaUpdateWrapper<AiGenerateTask>()
+                .eq(AiGenerateTask::getId, taskId)
+                .set(AiGenerateTask::getStatus, 4)
+                .set(AiGenerateTask::getImageUrl, null)
+                .set(AiGenerateTask::getPictureId, null)
+                .set(AiGenerateTask::getUpdateTime, new Date()));
         return true;
     }
 
@@ -314,6 +333,50 @@ public class AiGenerateServiceImpl implements AiGenerateService {
             // 清理失败不应影响保存/放弃已经完成的结果。
             log.warn("清理 AI 生成临时图片失败, url={}", imageUrl, e);
         }
+    }
+
+    @Override
+    public Page<AiGenerateTaskVO> listTaskPage(AiGenerateTaskQueryRequest request) {
+        long current = Math.max(1, request == null ? 1 : request.getCurrent());
+        long size = Math.min(100, Math.max(1, request == null ? 10 : request.getPageSize()));
+        LambdaQueryWrapper<AiGenerateTask> wrapper = new LambdaQueryWrapper<>();
+        if (request != null) {
+            wrapper.eq(request.getUserId() != null, AiGenerateTask::getUserId, request.getUserId());
+            wrapper.eq(request.getStatus() != null, AiGenerateTask::getStatus, request.getStatus());
+            if (StrUtil.isNotBlank(request.getSearchText())) {
+                String keyword = request.getSearchText().trim();
+                wrapper.and(qw -> qw.like(AiGenerateTask::getOriginalPrompt, keyword)
+                        .or()
+                        .like(AiGenerateTask::getOptimizedPrompt, keyword)
+                        .or()
+                        .like(AiGenerateTask::getErrorMsg, keyword));
+            }
+        }
+        wrapper.orderByDesc(AiGenerateTask::getCreateTime);
+        Page<AiGenerateTask> page = aiGenerateTaskMapper.selectPage(new Page<>(current, size), wrapper);
+        List<AiGenerateTaskVO> records = page.getRecords().stream().map(task -> {
+            AiGenerateTaskVO vo = new AiGenerateTaskVO();
+            BeanUtils.copyProperties(task, vo);
+            return vo;
+        }).collect(Collectors.toList());
+        Set<Long> userIds = records.stream()
+                .map(AiGenerateTaskVO::getUserId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (!userIds.isEmpty()) {
+            Map<Long, User> userMap = userService.listByIds(userIds).stream()
+                    .collect(Collectors.toMap(User::getId, user -> user));
+            for (AiGenerateTaskVO vo : records) {
+                User user = userMap.get(vo.getUserId());
+                if (user != null) {
+                    vo.setUserAccount(user.getUserAccount());
+                    vo.setUserName(user.getUserName());
+                }
+            }
+        }
+        Page<AiGenerateTaskVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        voPage.setRecords(records);
+        return voPage;
     }
 
     /**

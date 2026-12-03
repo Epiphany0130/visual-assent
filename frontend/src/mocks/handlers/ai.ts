@@ -1,9 +1,11 @@
 import { http, HttpResponse } from 'msw'
-import type { AiTaskStatus, LoginUserVO, PictureVO, SpaceVO } from '@/api/types'
+import type { AiTaskLogVO, AiTaskStatus, LoginUserVO, Page, PictureVO, SpaceVO } from '@/api/types'
+import { mockAiTasks } from '../data/ai'
 import { mockPictures } from '../data/pictures'
 import { mockSpaceMembers, mockSpaces } from '../data/spaces'
 import { resolvePicturePermissions } from '../permissions'
 import { getMockSession } from '../session'
+import { mockUsers } from '../data/users'
 
 interface MockAiTask {
   status: AiTaskStatus
@@ -13,7 +15,28 @@ interface MockAiTask {
 
 /** 任务存在内存 Map 中；首次查询返回生成中，第二次查询返回成功但尚未入库。 */
 const tasks = new Map<string, MockAiTask>()
-let taskSequence = 0
+let taskSequence = 100
+
+function syncTaskLog(
+  taskId: string,
+  patch: Partial<AiTaskLogVO>
+): void {
+  const task = mockAiTasks.find((item) => item.id === taskId)
+  if (task) Object.assign(task, patch)
+}
+
+function withUser(task: AiTaskLogVO): AiTaskLogVO {
+  const user = mockUsers.find((item) => item.id === task.userId)
+  return {
+    ...task,
+    userAccount: user?.userAccount,
+    userName: user?.userName
+  }
+}
+
+function isAdmin(): boolean {
+  return getMockSession()?.userRole === 'admin'
+}
 
 function ok<T>(data: T) {
   return HttpResponse.json({ code: 0, data, message: 'ok' })
@@ -63,6 +86,8 @@ export const aiHandlers = [
   }),
 
   http.post('*/api/ai/generate/image', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
     const body = (await request.json()) as {
       prompt?: string
       width?: number
@@ -77,6 +102,16 @@ export const aiHandlers = [
       ? { taskId, status: 3, errorMsg: '生成失败，请稍后重试' }
       : { taskId, status: 1 }
     tasks.set(taskId, { status, prompt, queryCount: 0 })
+    mockAiTasks.unshift({
+      id: taskId,
+      userId: session.id,
+      originalPrompt: prompt,
+      optimizedPrompt: prompt,
+      status: status.status === 3 ? 3 : 1,
+      errorMsg: status.status === 3 ? status.errorMsg : undefined,
+      createTime: new Date().toISOString(),
+      updateTime: new Date().toISOString()
+    })
     return ok(taskId)
   }),
 
@@ -99,6 +134,11 @@ export const aiHandlers = [
         status: 2,
         imageUrl: '/mock/pictures/p01.jpg'
       }
+      syncTaskLog(taskId, {
+        status: 2,
+        imageUrl: task.status.imageUrl,
+        updateTime: new Date().toISOString()
+      })
     }
     return ok(task.status)
   }),
@@ -168,6 +208,12 @@ export const aiHandlers = [
       savedSpaceName: space?.spaceName,
       savedReviewStatus: picture.reviewStatus
     }
+    syncTaskLog(taskId, {
+      status: 2,
+      imageUrl: picture.url,
+      pictureId,
+      updateTime: new Date().toISOString()
+    })
     return ok({
       ...picture,
       permissionList: resolvePicturePermissions(picture, session, space)
@@ -187,6 +233,48 @@ export const aiHandlers = [
       taskId,
       status: 4
     }
+    syncTaskLog(taskId, {
+      status: 4,
+      imageUrl: undefined,
+      pictureId: undefined,
+      updateTime: new Date().toISOString()
+    })
     return ok(true)
-  })
+  }),
+
+  http.post('*/api/ai/generate/task/list/page', async ({ request }) => {
+    if (!isAdmin()) return fail(40100, '无权限')
+    const body = (await request.json()) as {
+      current?: number
+      pageSize?: number
+      userId?: string | number
+      status?: number
+      searchText?: string
+    }
+    const current = Math.max(1, Number(body.current) || 1)
+    const pageSize = Math.min(100, Math.max(1, Number(body.pageSize) || 10))
+    const userId = body.userId === undefined ? undefined : String(body.userId)
+    const keyword = body.searchText?.trim().toLowerCase()
+    const filtered = mockAiTasks.filter((task) => {
+      if (userId && task.userId !== userId) return false
+      if (body.status !== undefined && task.status !== Number(body.status)) return false
+      if (keyword) {
+        const haystack = [task.originalPrompt, task.optimizedPrompt, task.errorMsg]
+          .filter((value): value is string => typeof value === 'string')
+          .join(' ')
+          .toLowerCase()
+        if (!haystack.includes(keyword)) return false
+      }
+      return true
+    })
+    const page: Page<AiTaskLogVO> = {
+      current,
+      pageSize,
+      total: filtered.length,
+      records: filtered
+        .slice((current - 1) * pageSize, current * pageSize)
+        .map(withUser)
+    }
+    return ok(page)
+  }),
 ]

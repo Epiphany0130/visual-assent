@@ -1,8 +1,11 @@
 package com.guyuqi.backend.service;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.guyuqi.backend.model.dto.ai.AiGenerateTaskQueryRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
 import com.guyuqi.backend.model.entity.User;
+import com.guyuqi.backend.model.vo.ai.AiGenerateTaskVO;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 
 /**
@@ -28,6 +31,14 @@ public interface AiGenerateService {
      * @return 任务 id
      */
     Long submitImageGenerateTask(Long userId, String prompt, Integer width, Integer height);
+
+    /**
+     * 管理后台分页查询 AI 生图任务日志。
+     *
+     * @param request 查询条件
+     * @return 任务日志分页
+     */
+    Page<AiGenerateTaskVO> listTaskPage(AiGenerateTaskQueryRequest request);
 
     /**
      * 查询生图任务状态

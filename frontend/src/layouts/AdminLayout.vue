@@ -14,6 +14,7 @@ const navItems = [
   { name: 'admin-spaces', label: '空间管理', test: 'admin-nav-spaces' },
   { name: 'admin-transfers', label: '流转审批', test: 'admin-nav-transfers' },
   { name: 'admin-logs', label: '操作日志', test: 'admin-nav-logs' },
+  { name: 'admin-ai-logs', label: '生图日志', test: 'admin-nav-ai-logs' },
   { name: 'admin-analyze', label: '全站分析', test: 'admin-nav-analyze' }
 ] as const
 

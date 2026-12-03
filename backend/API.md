@@ -887,6 +887,23 @@
 
 ---
 
+### `POST /ai/generate/task/list/page` 👑
+
+管理后台分页查询 AI 生图任务日志。仅管理员可访问；用户侧没有任何历史查询接口。
+
+**请求体：**
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| current | int | | 1 | 当前页 |
+| pageSize | int | | 10 | 每页条数，最大 100 |
+| userId | Long | | | 按发起用户筛选 |
+| status | Integer | | | 0-待生成 1-生成中 2-成功 3-失败 4-已放弃 |
+| searchText | String | | | 搜索 prompt 或错误信息 |
+
+**响应 `data`：** 分页 `AiGenerateTaskVO`，包含任务 id、用户信息、prompt、状态、图片 URL、素材 id、错误信息、耗时与时间。
+
+---
+
 ### `POST /ai/generate/task/{taskId}/save` 🔑
 
 把生成结果保存到公共图库或指定空间（调用普通上传流程，重新校验空间权限与额度）。

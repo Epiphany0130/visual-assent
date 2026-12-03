@@ -3,15 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { aiApi } from '@/api/ai'
 import { spaceApi, spaceUserApi } from '@/api/spaces'
-import type { AiHistoryItem, AiTaskStatus, SpaceVO } from '@/api/types'
+import type { AiTaskStatus, SpaceVO } from '@/api/types'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 import { useUserStore } from '@/stores/user'
-import {
-  clearHistory,
-  loadHistory,
-  saveHistory,
-  upsertHistory
-} from '@/utils/aiHistory'
 
 interface SizePreset {
   label: string
@@ -35,14 +29,6 @@ const SIZE_PRESETS: SizePreset[] = [
   { label: '1280×720', width: 1280, height: 720 }
 ]
 
-const STATUS_LABELS: Record<AiTaskStatus['status'], string> = {
-  0: '待生成',
-  1: '生成中',
-  2: '成功',
-  3: '失败',
-  4: '已放弃'
-}
-
 const store = useUserStore()
 
 const prompt = ref('')
@@ -60,9 +46,6 @@ const taskStatus = ref<AiTaskStatus | null>(null)
 const lastResult = ref<AiTaskStatus | null>(null)
 const activeParams = ref<TaskParams | null>(null)
 const pollError = ref('')
-
-const history = ref<AiHistoryItem[]>(loadHistory())
-const clearOpen = ref(false)
 
 const spaces = ref<SpaceVO[]>([])
 const targetsLoading = ref(false)
@@ -162,13 +145,6 @@ function patchStatus(taskId: string, patch: Partial<AiTaskStatus>): void {
   lastResult.value = apply(lastResult.value)
 }
 
-function patchHistory(taskId: string, patch: Partial<AiHistoryItem>): void {
-  const existing = history.value.find((item) => item.taskId === taskId)
-  if (!existing) return
-  history.value = upsertHistory(history.value, { ...existing, ...patch })
-  saveHistory(history.value)
-}
-
 async function saveResult(): Promise<void> {
   const result = displayResult.value
   if (!result || result.status !== 2 || result.pictureId || saving.value) return
@@ -189,7 +165,6 @@ async function saveResult(): Promise<void> {
       savedReviewStatus: picture.reviewStatus
     }
     patchStatus(result.taskId, patch)
-    patchHistory(result.taskId, patch)
   } catch (cause) {
     saveError.value = toMessage(cause, '保存失败，请稍后重试')
   } finally {
@@ -218,7 +193,6 @@ async function confirmDiscard(): Promise<void> {
       savedReviewStatus: undefined
     }
     patchStatus(result.taskId, patch)
-    patchHistory(result.taskId, patch)
     discardOpen.value = false
   } catch (cause) {
     saveError.value = toMessage(cause, '放弃失败，请稍后重试')
@@ -287,29 +261,6 @@ function schedulePoll(): void {
   }, POLL_INTERVAL)
 }
 
-/** 任务参数与状态写入本地历史；同 taskId 的记录更新而不重复。 */
-function saveToHistory(status: AiTaskStatus): void {
-  if (!taskId.value || !activeParams.value) return
-  const existing = history.value.find((item) => item.taskId === taskId.value)
-  const item: AiHistoryItem = {
-    ...existing,
-    taskId: taskId.value,
-    prompt: activeParams.value.prompt,
-    width: activeParams.value.width,
-    height: activeParams.value.height,
-    status: status.status,
-    createTime: existing?.createTime ?? new Date().toISOString(),
-    imageUrl: status.imageUrl,
-    pictureId: status.pictureId,
-    errorMsg: status.errorMsg,
-    savedSpaceId: status.savedSpaceId,
-    savedSpaceName: status.savedSpaceName,
-    savedReviewStatus: status.savedReviewStatus
-  }
-  history.value = upsertHistory(history.value, item)
-  saveHistory(history.value)
-}
-
 async function pollTask(): Promise<void> {
   const id = taskId.value
   const token = taskToken
@@ -321,7 +272,6 @@ async function pollTask(): Promise<void> {
     taskStatus.value = status
     if (status.status === 2 || status.status === 3) {
       lastResult.value = status
-      saveToHistory(status)
       return
     }
     schedulePoll()
@@ -351,7 +301,6 @@ async function submit(next?: TaskParams): Promise<void> {
     taskId.value = id
     activeParams.value = params
     taskStatus.value = { taskId: id, status: 1 }
-    saveToHistory(taskStatus.value)
     schedulePoll()
   } catch (cause) {
     if (!mounted || token !== taskToken) return
@@ -367,59 +316,6 @@ function retry(): void {
 
 function generateAgain(): void {
   void submit(activeParams.value ?? undefined)
-}
-
-function reopenHistory(item: AiHistoryItem): void {
-  stopPoll()
-  taskToken += 1
-  submitting.value = false
-  submitError.value = ''
-  pollError.value = ''
-  promptError.value = ''
-  optimizeError.value = ''
-  optimized.value = ''
-  prompt.value = item.prompt
-  selectedSize.value =
-    SIZE_PRESETS.find(
-      (preset) => preset.width === item.width && preset.height === item.height
-    ) ?? { label: `${item.width}×${item.height}`, width: item.width, height: item.height }
-  taskId.value = item.taskId
-  activeParams.value = { prompt: item.prompt, width: item.width, height: item.height }
-  taskStatus.value = {
-    taskId: item.taskId,
-    status: item.status,
-    imageUrl: item.imageUrl,
-    pictureId: item.pictureId,
-    errorMsg: item.errorMsg,
-    savedSpaceId: item.savedSpaceId,
-    savedSpaceName: item.savedSpaceName,
-    savedReviewStatus: item.savedReviewStatus
-  }
-  saveError.value = ''
-  discardOpen.value = false
-  lastResult.value = item.status === 2 || item.status === 3 ? taskStatus.value : null
-  if (item.status === 0 || item.status === 1) schedulePoll()
-}
-
-function statusLabel(status: AiTaskStatus['status']): string {
-  return STATUS_LABELS[status]
-}
-
-function formatTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-
-function confirmClear(): void {
-  clearHistory()
-  history.value = []
-  clearOpen.value = false
 }
 
 onMounted(() => {
@@ -799,64 +695,6 @@ onBeforeUnmount(() => {
         </p>
       </section>
     </div>
-
-    <section class="ai__history">
-      <header class="ai__history-head">
-        <h2 class="ai__panel-title">
-          最近任务
-        </h2>
-        <button
-          v-if="history.length"
-          type="button"
-          class="ai__ghost"
-          data-test="clear-history"
-          @click="clearOpen = true"
-        >
-          清除历史
-        </button>
-      </header>
-
-      <p
-        v-if="!history.length"
-        class="ai__placeholder"
-        data-test="history-empty"
-      >
-        还没有生成记录，提交第一个任务后会保存在这里。
-      </p>
-      <ul
-        v-else
-        class="ai__history-list"
-        data-test="history"
-      >
-        <li
-          v-for="item in history"
-          :key="item.taskId"
-          class="ai__history-entry"
-        >
-          <button
-            type="button"
-            class="ai__history-item"
-            data-test="history-item"
-            @click="reopenHistory(item)"
-          >
-            <span class="ai__history-prompt">{{ item.prompt }}</span>
-            <span class="ai__history-meta">
-              {{ item.width }}×{{ item.height }} · {{ statusLabel(item.status) }}
-            </span>
-            <span class="ai__history-time">{{ formatTime(item.createTime) }}</span>
-          </button>
-        </li>
-      </ul>
-    </section>
-
-    <ConfirmDialog
-      :open="clearOpen"
-      title="清除历史"
-      content="只会删除本地任务记录，不影响已生成的任务与图片。"
-      confirm-text="清除"
-      @confirm="confirmClear"
-      @cancel="clearOpen = false"
-    />
 
     <ConfirmDialog
       :open="discardOpen"
@@ -1247,72 +1085,6 @@ onBeforeUnmount(() => {
   color: var(--dusk);
 }
 
-.ai__history {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 24px;
-  background: var(--charcoal);
-  border: 1px solid var(--ash);
-  border-radius: var(--radius-card);
-}
-
-.ai__history-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.ai__history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.ai__history-entry {
-  min-width: 0;
-}
-
-.ai__history-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 14px;
-  align-items: center;
-  width: 100%;
-  padding: 12px 14px;
-  text-align: left;
-  background: var(--night);
-  border: 1px solid var(--ash);
-  border-radius: 8px;
-  transition: border-color 0.2s ease;
-}
-
-.ai__history-item:hover {
-  border-color: var(--haze);
-}
-
-.ai__history-prompt {
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--bone);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai__history-meta,
-.ai__history-time {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: var(--haze);
-  white-space: nowrap;
-}
-
 @media (max-width: 980px) {
   .ai__grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1320,14 +1092,8 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 560px) {
-  .ai__panel,
-  .ai__history {
+  .ai__panel {
     padding: 18px;
-  }
-
-  .ai__history-item {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
   }
 }
 </style>

@@ -440,7 +440,7 @@ export interface AiTaskStatus {
   imageUrl?: string
   pictureId?: string
   errorMsg?: string
-  /** 保存后的目标空间信息，用于结果区与本地历史展示。 */
+  /** 保存后的目标空间信息，用于结果区展示。 */
   savedSpaceId?: string
   savedSpaceName?: string
   /** 保存后的审核状态：1 已通过、0 待审核。 */
@@ -454,18 +454,27 @@ export interface AiGenerateRequest {
   height: number
 }
 
-/** 本地保存的 AI 生图历史记录。 */
-export interface AiHistoryItem {
-  taskId: string
-  prompt: string
-  width: number
-  height: number
+/** 管理后台 AI 生图任务日志。 */
+export interface AiTaskLogVO {
+  id: string
+  userId: string
+  userAccount?: string
+  userName?: string
+  originalPrompt: string
+  optimizedPrompt?: string
+  /** 0-待生成; 1-生成中; 2-成功; 3-失败; 4-已放弃 */
   status: 0 | 1 | 2 | 3 | 4
   imageUrl?: string
   pictureId?: string
   errorMsg?: string
-  savedSpaceId?: string
-  savedSpaceName?: string
-  savedReviewStatus?: number
-  createTime: string
+  costTime?: number
+  createTime?: string
+  updateTime?: string
+}
+
+/** 管理后台 AI 生图任务日志查询。 */
+export interface AiTaskLogQueryRequest extends PageQuery {
+  userId?: string
+  status?: number
+  searchText?: string
 }

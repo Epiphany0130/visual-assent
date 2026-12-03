@@ -7,7 +7,7 @@ import AiGenerateView from './AiGenerateView.vue'
 import { aiApi } from '@/api/ai'
 import { spaceApi, spaceUserApi } from '@/api/spaces'
 import { useUserStore } from '@/stores/user'
-import type { AiHistoryItem, AiTaskStatus, PictureVO, SpaceVO } from '@/api/types'
+import type { AiTaskStatus, PictureVO, SpaceVO } from '@/api/types'
 
 vi.mock('@/api/ai', () => ({
   aiApi: {
@@ -23,8 +23,6 @@ vi.mock('@/api/spaces', () => ({
   spaceApi: { listPage: vi.fn() },
   spaceUserApi: { listMy: vi.fn() }
 }))
-
-const HISTORY_KEY = 'lumen-ai-history'
 
 const ownedSpace: SpaceVO = {
   id: 's01',
@@ -49,18 +47,6 @@ function taskStatus(
   extra: Partial<AiTaskStatus> = {}
 ): AiTaskStatus {
   return { taskId, status, ...extra }
-}
-
-function historyItem(taskId: string, overrides: Partial<AiHistoryItem> = {}): AiHistoryItem {
-  return {
-    taskId,
-    prompt: '山间晨雾',
-    width: 1024,
-    height: 1024,
-    status: 2,
-    createTime: '2026-12-02T00:00:00.000Z',
-    ...overrides
-  }
 }
 
 async function mountView() {
@@ -94,7 +80,6 @@ beforeEach(() => {
   // 只伪造 setTimeout/clearTimeout，让 flushPromises 的 setImmediate 仍能正常调度。
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.resetAllMocks()
-  localStorage.clear()
   vi.mocked(aiApi.optimize).mockResolvedValue({ optimizedPrompt: '优化后的描述' })
   vi.mocked(aiApi.generate).mockResolvedValue('t1')
   vi.mocked(aiApi.getTask).mockResolvedValue(taskStatus('t1', 1))
@@ -114,7 +99,6 @@ afterEach(() => {
   wrapper = null
   vi.clearAllTimers()
   vi.useRealTimers()
-  localStorage.clear()
 })
 
 describe('AiGenerateView prompt', () => {
@@ -210,9 +194,6 @@ describe('AiGenerateView generation', () => {
     await vi.advanceTimersByTimeAsync(6000)
     expect(aiApi.getTask).toHaveBeenCalledTimes(1)
 
-    const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as AiHistoryItem[]
-    expect(stored[0].status).toBe(2)
-    expect(stored[0].pictureId).toBeUndefined()
   })
 
   it('saves a generated image to the public gallery', async () => {
@@ -234,9 +215,6 @@ describe('AiGenerateView generation', () => {
     expect(view.get('[data-test="result-saved"]').text()).toContain('已保存到公共图库')
     expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
 
-    const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as AiHistoryItem[]
-    expect(stored[0].pictureId).toBe('p-ai-t1')
-    expect(stored[0].savedReviewStatus).toBe(1)
   })
 
   it('saves a generated image to the selected space', async () => {
@@ -286,9 +264,6 @@ describe('AiGenerateView generation', () => {
     expect(view.get('[data-test="result-discarded"]').text()).toContain('已放弃保存')
     expect(view.find('[data-test="picture-link"]').exists()).toBe(false)
 
-    const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as AiHistoryItem[]
-    expect(stored[0].status).toBe(4)
-    expect(stored[0].pictureId).toBeUndefined()
   })
 
   it('keeps the previous saved result visible while a new task is created and generating', async () => {
@@ -338,42 +313,6 @@ describe('AiGenerateView generation', () => {
     expect(view.find('[data-test="previous-result"]').exists()).toBe(false)
   })
 
-  it('does not let a stale create overwrite a task reopened from history', async () => {
-    let resolveGenerate!: (taskId: string) => void
-    vi.mocked(aiApi.generate).mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          resolveGenerate = resolve
-        })
-    )
-    localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify([
-        historyItem('t9', {
-          prompt: '历史描述',
-          imageUrl: '/mock/pictures/p01.jpg',
-          pictureId: 'p09'
-        })
-      ])
-    )
-    const view = await mountView()
-
-    await view.get('[data-test="ai-prompt"]').setValue('新任务')
-    await view.get('[data-test="generate"]').trigger('click')
-    await flushPromises()
-
-    await view.get('[data-test="history-item"]').trigger('click')
-    await flushPromises()
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p09')
-
-    resolveGenerate('t-new')
-    await flushPromises()
-    await vi.advanceTimersByTimeAsync(3000)
-
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p09')
-    expect(aiApi.getTask).not.toHaveBeenCalled()
-  })
-
   it('shows the failure message and retries with the same parameters', async () => {
     vi.mocked(aiApi.generate).mockResolvedValueOnce('t1').mockResolvedValueOnce('t2')
     vi.mocked(aiApi.getTask)
@@ -411,47 +350,5 @@ describe('AiGenerateView generation', () => {
 
     await vi.advanceTimersByTimeAsync(6000)
     expect(aiApi.getTask).not.toHaveBeenCalled()
-  })
-})
-
-describe('AiGenerateView local history', () => {
-  it('requires confirmation before clearing the local history', async () => {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify([historyItem('t1')]))
-    const view = await mountView()
-
-    expect(view.get('[data-test="history"]').text()).toContain('山间晨雾')
-
-    await view.get('[data-test="clear-history"]').trigger('click')
-    await flushPromises()
-
-    expect(view.find('[data-test="confirm"]').exists()).toBe(true)
-    expect(localStorage.getItem(HISTORY_KEY)).not.toBeNull()
-
-    await view.get('[data-test="confirm"]').trigger('click')
-    await flushPromises()
-
-    expect(localStorage.getItem(HISTORY_KEY)).toBeNull()
-    expect(view.find('[data-test="history-empty"]').exists()).toBe(true)
-  })
-
-  it('reopens a past result from history', async () => {
-    localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify([
-        historyItem('t9', {
-          prompt: '历史描述',
-          imageUrl: '/mock/pictures/p01.jpg',
-          pictureId: 'p01'
-        })
-      ])
-    )
-    const view = await mountView()
-
-    await view.get('[data-test="history-item"]').trigger('click')
-    await flushPromises()
-
-    const textarea = view.get('[data-test="ai-prompt"]').element as HTMLTextAreaElement
-    expect(textarea.value).toBe('历史描述')
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
   })
 })

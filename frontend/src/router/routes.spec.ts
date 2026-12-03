@@ -37,6 +37,7 @@ const ADMIN_SECTIONS = [
   { name: 'admin-spaces', segment: 'spaces', title: '空间管理' },
   { name: 'admin-transfers', segment: 'transfers', title: '流转审批' },
   { name: 'admin-logs', segment: 'logs', title: '操作日志' },
+  { name: 'admin-ai-logs', segment: 'ai-logs', title: '生图日志' },
   { name: 'admin-analyze', segment: 'analyze', title: '全站分析' }
 ] as const
 
