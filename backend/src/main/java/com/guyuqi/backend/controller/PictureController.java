@@ -446,7 +446,8 @@ public class PictureController {
     @GetMapping("/tag_category")
     public BaseResponse<PictureTagCategory> listPictureTagCategory() {
         PictureTagCategory pictureTagCategory = new PictureTagCategory();
-        List<String> tagList = Arrays.asList("热门", "搞笑", "生活", "高清", "艺术", "校园", "背景", "简历", "创意");
+        // 与图库内容对齐的通用标签（内容为准），不再使用「搞笑/校园/简历」这类与画面无关的词。
+        List<String> tagList = Arrays.asList("自然", "城市", "建筑", "夜景", "动物", "人物", "交通", "静物", "室内");
         List<String> categoryList = Arrays.asList("模板", "电商", "表情包", "素材", "海报");
         pictureTagCategory.setTagList(tagList);
         pictureTagCategory.setCategoryList(categoryList);

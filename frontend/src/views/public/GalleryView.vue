@@ -65,10 +65,15 @@ const categories = computed(() => {
 })
 
 const tags = computed(() => {
+  // 标签筛选只认受控词表（通用标签）。图片上的 AI 细分标签不进入筛选行，
+  // 否则会出现「点了某个细标签只剩一张图」的情况；只有标签字典接口不可用时，
+  // 才退化为使用当前页图片上的标签。
   const values = new Set(facetTags.value)
   for (const tag of filters.tags) values.add(tag)
-  for (const picture of pictures.value) {
-    for (const tag of picture.tags ?? []) values.add(tag)
+  if (facetTags.value.length === 0) {
+    for (const picture of pictures.value) {
+      for (const tag of picture.tags ?? []) values.add(tag)
+    }
   }
   return [...values]
 })

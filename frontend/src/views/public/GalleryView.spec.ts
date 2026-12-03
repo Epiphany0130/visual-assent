@@ -13,7 +13,8 @@ vi.mock('@/api/pictures', () => ({
   }] }),
     searchColor: vi.fn(),
     searchImage: vi.fn(),
-    colorPalette: vi.fn().mockResolvedValue([])
+    colorPalette: vi.fn().mockResolvedValue([]),
+    tagCategory: vi.fn()
   }
 }))
 
@@ -80,6 +81,7 @@ beforeEach(() => {
   vi.mocked(pictureApi.searchImage).mockReset()
   vi.mocked(pictureApi.colorPalette).mockReset()
   vi.mocked(pictureApi.colorPalette).mockResolvedValue([])
+  vi.mocked(pictureApi.tagCategory).mockReset()
 })
 
 it('renders cards and syncs search text into the query', async () => {
@@ -365,4 +367,18 @@ it('asks a guest to log in before using image search', async () => {
 
   expect(wrapper.get('[data-test="image-login-required"]').text()).toContain('登录')
   expect(wrapper.find('[data-test="image-input"]').exists()).toBe(false)
+})
+
+it('only offers controlled tags when the tag dictionary loads', async () => {
+  vi.mocked(pictureApi.tagCategory).mockResolvedValue({
+    tagList: ['自然', '城市'],
+    categoryList: ['素材']
+  })
+  const { wrapper } = await mountSettledGallery('/gallery')
+  await flushPromises()
+
+  const chips = wrapper.findAll('[data-test="tag-chip"]').map((chip) => chip.text())
+  expect(chips).toEqual(['#自然', '#城市'])
+  // 图片自带的「建筑」标签不应混进筛选行
+  expect(chips).not.toContain('#建筑')
 })
