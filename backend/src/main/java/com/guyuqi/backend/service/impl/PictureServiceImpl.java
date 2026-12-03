@@ -309,11 +309,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
                     .or()
                     .like("introduction", searchText)
                     .or()
-                    .like("ocrResult", searchText)
-                    .or()
-                    .like("dominantColor", searchText)
-                    .or()
                     .like("tags", searchText)
+                    .or(!nullSpaceId, extended -> extended.like("ocrResult", searchText)
+                            .or().like("dominantColor", searchText))
             );
         }
         queryWrapper.eq(ObjUtil.isNotEmpty(id), "id", id);

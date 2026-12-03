@@ -1,5 +1,6 @@
 package com.guyuqi.backend.service.impl;
 
+import com.guyuqi.backend.model.dto.picture.PictureQueryRequest;
 import com.guyuqi.backend.model.entity.Picture;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class PictureSearchKeyTest {
 
     private static final String BUCKET = "visual-assent-1330648838";
+
+    @Test
+    void publicKeywordSearchMatchesNameIntroductionAndTags() {
+        PictureQueryRequest query = new PictureQueryRequest();
+        query.setSearchText("建筑");
+        query.setNullSpaceId(true);
+
+        String sql = new PictureServiceImpl().getQueryWrapper(query).getSqlSegment();
+
+        assertTrue(sql.contains("name LIKE"));
+        assertTrue(sql.contains("introduction LIKE"));
+        assertTrue(sql.contains("tags LIKE"));
+        assertFalse(sql.contains("ocrResult LIKE"));
+        assertFalse(sql.contains("dominantColor LIKE"));
+    }
 
     @Test
     void extractsKeyFromCosUri() {

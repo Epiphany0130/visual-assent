@@ -382,3 +382,26 @@ it('only offers controlled tags when the tag dictionary loads', async () => {
   // 图片自带的「建筑」标签不应混进筛选行
   expect(chips).not.toContain('#建筑')
 })
+
+it('uses AI only for the AI button and switches back to keyword search', async () => {
+  const { wrapper, router } = await mountSettledGallery()
+  const { curationApi } = await import('@/api/curation')
+  vi.spyOn(curationApi, 'search').mockResolvedValueOnce({
+    prompt: '冷色建筑横图', count: 8, layout: 1,
+    matches: [{ id: 'p02', name: '玻璃幕墙', imageUrl: '/mock/pictures/p02.jpg', note: '冷色建筑线条', difference: '' }],
+    similar: [{ id: 'p03', name: '相似候选', imageUrl: '/mock/pictures/p03.jpg', note: '冷色', difference: '缺少建筑' }]
+  })
+  await wrapper.get('[data-test="search"]').setValue('冷色建筑横图')
+  await wrapper.get('[data-test="ai-search"]').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.query.ai).toBe('1')
+  expect(curationApi.search).toHaveBeenCalledWith('冷色建筑横图')
+  expect(wrapper.text()).toContain('玻璃幕墙')
+  expect(wrapper.text()).not.toContain('相似候选')
+  expect(pictureApi.listPage).toHaveBeenCalledTimes(1)
+  await wrapper.get('[data-test="search"]').trigger('keyup.enter')
+  await flushPromises()
+  expect(router.currentRoute.value.query.ai).toBeUndefined()
+  expect(pictureApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ searchText: '冷色建筑横图' }))
+  vi.mocked(curationApi.search).mockRestore()
+})

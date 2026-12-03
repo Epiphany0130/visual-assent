@@ -59,12 +59,11 @@ function adminSession(): LoginUserVO | null {
   return session?.userRole === 'admin' ? session : null
 }
 
-function matchesText(picture: PictureVO, searchText: string): boolean {
+function matchesText(picture: PictureVO, searchText: string, publicGallery: boolean): boolean {
   const haystack = [
     picture.name,
     picture.introduction,
-    picture.ocrResult,
-    picture.dominantColor,
+    ...(publicGallery ? [] : [picture.ocrResult, picture.dominantColor]),
     ...(picture.tags ?? [])
   ]
     .filter((value): value is string => typeof value === 'string')
@@ -211,7 +210,7 @@ function filterPictures(body: PictureListBody, includeAllSpaces = false): Pictur
     if (body.tags?.length && !body.tags.every((tag) => picture.tags?.includes(tag))) {
       return false
     }
-    if (body.searchText?.trim() && !matchesText(picture, body.searchText.trim())) return false
+    if (body.searchText?.trim() && !matchesText(picture, body.searchText.trim(), !includeAllSpaces && !body.spaceId)) return false
     return true
   })
 }

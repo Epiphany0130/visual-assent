@@ -3,7 +3,7 @@ import { RouterLink } from 'vue-router'
 import type { PictureVO } from '@/api/types'
 import AppCover from '@/components/base/AppCover.vue'
 
-defineProps<{ picture: PictureVO }>()
+defineProps<{ picture: PictureVO; matchNote?: string }>()
 </script>
 
 <template>
@@ -35,6 +35,12 @@ defineProps<{ picture: PictureVO }>()
           class="picture-card__category"
         >
           {{ picture.category }}
+        </p>
+        <p
+          v-if="matchNote"
+          class="picture-card__category"
+        >
+          {{ matchNote }}
         </p>
         <ul
           v-if="picture.tags?.length"

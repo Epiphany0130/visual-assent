@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { curationApi } from '@/api/curation'
 import { pictureApi } from '@/api/pictures'
 import type { PictureQueryRequest, PictureVO } from '@/api/types'
 import { DEFAULT_SORT_ORDER, useGalleryQuery } from '@/composables/useGalleryQuery'
@@ -26,9 +27,12 @@ interface GalleryListQuery extends PictureQueryRequest {
 type PanelMode = 'default' | 'color' | 'image'
 
 const route = useRoute()
+const router = useRouter()
 const { filters, page, applyFilters, setPage, syncFromRoute } = useGalleryQuery()
 
 const mode = ref<PanelMode>('default')
+const isAiSearch = computed(() => route.query.ai === '1' && Boolean(filters.searchText))
+const aiNotes = ref<Record<string, string>>({})
 const pictures = ref<PictureVO[]>([])
 const total = ref(0)
 const loading = ref(true)
@@ -79,7 +83,7 @@ const tags = computed(() => {
 })
 
 function buildFilterKey(): string {
-  return [filters.searchText, filters.category ?? '', filters.tags.join(','), filters.sortOrder].join(
+  return [isAiSearch.value ? 'ai' : 'keyword', filters.searchText, filters.category ?? '', filters.tags.join(','), filters.sortOrder].join(
     '\u0000'
   )
 }
@@ -108,14 +112,26 @@ function toMessage(value: unknown): string {
 /** 加载当前筛选下的指定页；页码/筛选变化都由路由 watcher 触发。 */
 async function loadPage(targetPage: number): Promise<void> {
   const id = ++requestId
+  lastLoadedKey = ''
   const requestedKey = buildFilterKey()
   let target = Math.max(1, targetPage)
   loading.value = true
   error.value = null
   pictures.value = []
+  aiNotes.value = {}
   total.value = 0
 
   try {
+    if (isAiSearch.value) {
+      const board = await curationApi.search(filters.searchText)
+      if (id !== requestId || requestedKey !== buildFilterKey()) return
+      const matches = board.matches.filter(tile => tile.imageUrl)
+      pictures.value = matches.map(tile => ({ id: tile.id, name: tile.name, url: tile.imageUrl ?? '' }))
+      aiNotes.value = Object.fromEntries(matches.map(tile => [tile.id, tile.note]))
+      total.value = matches.length
+      lastLoadedKey = buildLoadKey(target)
+      return
+    }
     const result = await pictureApi.listPage(buildQuery(target))
     if (id !== requestId || requestedKey !== buildFilterKey()) return
     const maxPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE))
@@ -146,7 +162,18 @@ function goPage(target: number): void {
 }
 
 function handleSearch(text: string): void {
+  closePanel()
   void applyFilters({ searchText: text })
+}
+
+function handleAiSearch(text: string): void {
+  if (!text) return
+  closePanel()
+  if (isAiSearch.value && filters.searchText === text) {
+    if (!loading.value) retry()
+    return
+  }
+  void router.push({ query: { q: text, ai: '1' } })
 }
 
 function clearSearch(): void {
@@ -231,10 +258,13 @@ onMounted(() => {
     <div class="gallery__toolbar">
       <SearchBar
         :model-value="filters.searchText"
+        ai-enabled
+        :ai-active="isAiSearch"
         @search="handleSearch"
+        @ai-search="handleAiSearch"
         @clear="clearSearch"
       />
-      <div class="gallery__sort">
+      <div v-if="!isAiSearch" class="gallery__sort">
         <label
           class="gallery__sort-label"
           for="gallery-sort"
@@ -279,7 +309,7 @@ onMounted(() => {
     </div>
 
     <FilterChips
-      v-show="mode === 'default'"
+      v-show="mode === 'default' && !isAiSearch"
       :categories="categories"
       :tags="tags"
       :active-category="filters.category"
@@ -309,9 +339,16 @@ onMounted(() => {
         data-test="gallery-count"
         role="status"
       >
-        共 {{ total }} 张图片<span v-if="hasFilters"> · 已筛选</span>
+        {{ isAiSearch ? 'AI 搜索找到' : '共' }} {{ total }} 张图片<span v-if="hasFilters && !isAiSearch"> · 已筛选</span>
       </p>
 
+      <p
+        v-if="loading && isAiSearch"
+        class="gallery__count"
+        role="status"
+      >
+        AI 正在查找符合描述的图片…
+      </p>
       <AppSkeleton v-if="loading && !pictures.length" />
       <AppError
         v-else-if="error && !pictures.length"
@@ -323,8 +360,8 @@ onMounted(() => {
         data-test="gallery-empty"
       >
         <AppEmpty
-          title="公共图库还没有图片"
-          description="等第一张公共素材入库后，这里就会出现内容。"
+          :title="isAiSearch || hasFilters ? '没有找到符合条件的图片' : '公共图库还没有图片'"
+          :description="isAiSearch || hasFilters ? '可以调整搜索词后再试。' : '等第一张公共素材入库后，这里就会出现内容。'"
         />
       </div>
       <template v-else>
@@ -336,10 +373,11 @@ onMounted(() => {
             v-for="picture in pictures"
             :key="picture.id"
             :picture="picture"
+            :match-note="aiNotes[picture.id]"
           />
         </div>
         <nav
-          v-if="pageCount > 1"
+          v-if="!isAiSearch && pageCount > 1"
           class="gallery__pager"
           data-test="gallery-pager"
           aria-label="图库分页"

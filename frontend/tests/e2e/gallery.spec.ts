@@ -36,3 +36,23 @@ test('gallery paginates with explicit page controls', async ({ page }) => {
   await expect(page).not.toHaveURL(/page=2/)
   await expect(page.locator('[data-test="gallery-pager"]')).toContainText('第 1 / 2 页')
 })
+
+test('runs AI search only when selected and can return to keyword search', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('账号').fill('demo')
+  await page.getByLabel('密码').fill('12345678')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL(/\/spaces$/)
+  await page.goto('/gallery')
+  await page.getByRole('searchbox', { name: '搜索图库' }).fill('找冷色横图')
+  const ai = page.getByRole('button', { name: 'AI 搜索' })
+  await ai.click()
+  await expect(ai).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText(/AI 搜索找到 [1-9] 张图片/)).toBeVisible()
+  await expect(page.locator('[data-test="picture-card"]').first()).toBeVisible()
+
+  const keyword = page.getByRole('button', { name: '搜索', exact: true })
+  await keyword.click()
+  await expect(keyword).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('没有找到符合条件的图片')).toBeVisible()
+})
