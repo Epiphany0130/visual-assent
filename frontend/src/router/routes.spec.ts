@@ -17,12 +17,6 @@ describe('routes', () => {
     expect(findRoute(createRoutes(false), 'gallery')?.meta?.requiresAuth).toBeUndefined()
   })
 
-  it('keeps curation on a separate route from the original gallery', () => {
-    const routes = createRoutes(true)
-    expect(findRoute(routes, 'gallery')).toMatchObject({ path: 'gallery', meta: { title: '图库' } })
-    expect(findRoute(routes, 'curation')).toMatchObject({ path: 'curation', meta: { title: '策展台' } })
-  })
-
   it('keeps picture detail public in mock mode', () => {
     const picture = findRoute(createRoutes(true), 'picture')
     expect(picture?.meta?.requiresAuth).toBe(false)

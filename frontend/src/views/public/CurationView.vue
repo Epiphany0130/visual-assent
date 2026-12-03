@@ -74,7 +74,7 @@ async function search() {
   const input = prompt.value.trim()
   if (!input || busy.value) return
   if (!user.isLoggedIn) {
-    const redirect = router.resolve({ name: 'curation', query: { brief: input } }).fullPath
+    const redirect = router.resolve({ name: 'gallery', query: { brief: input } }).fullPath
     await router.push({ name: 'login', query: { redirect } })
     return
   }
@@ -159,17 +159,17 @@ async function generate() {
 <template>
   <section class="curation">
     <nav class="curation-nav">
-      <RouterLink :to="{ name: 'gallery' }">浏览图库</RouterLink>
+      <RouterLink :to="{ name: 'gallery-browse' }">浏览图库</RouterLink>
       <RouterLink
-        v-if="route.name !== 'curation'"
-        :to="{ name: 'curation' }"
+        v-if="route.name !== 'gallery'"
+        :to="{ name: 'gallery' }"
       >策展台</RouterLink>
       <RouterLink
         v-if="!archive && user.isLoggedIn"
         :to="{ name: 'curation-boards' }"
       >我的看板</RouterLink>
     </nav>
-    <template v-if="route.name === 'curation'">
+    <template v-if="route.name === 'gallery'">
       <h1 class="display">
         策展台
       </h1>

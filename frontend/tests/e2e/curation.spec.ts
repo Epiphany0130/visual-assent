@@ -8,9 +8,6 @@ test('curates public photos, opts into similar results and reopens the saved PNG
   await expect(page).toHaveURL(/\/spaces$/)
 
   await page.goto('/gallery')
-  await expect(page.getByRole('heading', { name: '公共图库' })).toBeVisible()
-  await page.getByRole('link', { name: '策展台' }).click()
-  await expect(page).toHaveURL(/\/curation$/)
   await expect(page.getByRole('heading', { name: '策展台' })).toBeVisible()
   await page.getByRole('button', { name: '找 8 张冷色调、有建筑线条的横图，排成发布会主视觉看板' }).click()
   await page.getByRole('button', { name: '生成看板' }).click()
