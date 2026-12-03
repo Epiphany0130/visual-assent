@@ -1,6 +1,8 @@
 import { beforeAll, afterAll, afterEach, describe, it, expect } from 'vitest'
 import { setupServer } from 'msw/node'
 import { handlers } from './handlers'
+import { mockAiTasks } from './data/ai'
+import { mockLogs } from './data/logs'
 import { mockPictures } from './data/pictures'
 import { mockSpaceMembers, mockSpaces } from './data/spaces'
 import { mockTransfers } from './data/transfers'
@@ -373,7 +375,14 @@ describe('mock space analysis api', () => {
     const tag = await post('/api/space/analyze/tag', { spaceId: 's01' })
     expect(tag.code).toBe(0)
     const tagData = tag.data as Array<{ tag: string; count: number }>
-    expect(tagData.map((item) => item.tag).sort()).toEqual(['创意', '校园', '生活'].sort())
+    const expectedTags = [
+      ...new Set(
+        mockPictures
+          .filter((picture) => picture.spaceId === 's01')
+          .flatMap((picture) => picture.tags ?? [])
+      )
+    ].sort()
+    expect(tagData.map((item) => item.tag).sort()).toEqual(expectedTags)
     expect(tagData.every((item) => item.count >= 1)).toBe(true)
 
     const size = await post('/api/space/analyze/size', { spaceId: 's01' })
@@ -1283,4 +1292,18 @@ describe('mock admin ai task logs', () => {
 
     expect(body.code).toBe(40100)
   })
+})
+
+it('returns site stats derived from the mock data', async () => {
+  const res = await fetch('http://localhost/api/site/stats')
+  const body = await res.json()
+  expect(body.code).toBe(0)
+  expect(body.data.pictureCount).toBe(
+    mockPictures.filter((picture) => picture.reviewStatus === 1).length
+  )
+  expect(body.data.spaceCount).toBe(mockSpaces.length)
+  expect(body.data.downloadCount).toBe(
+    mockLogs.filter((log) => log.operationType === 'download' && log.status === 1).length
+  )
+  expect(body.data.aiGeneratedCount).toBe(mockAiTasks.filter((task) => task.status === 2).length)
 })

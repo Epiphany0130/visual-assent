@@ -1,5 +1,6 @@
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
 import type { Ref } from 'vue'
+import type { SiteStats } from '@/api/types'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import Lenis from 'lenis'
@@ -17,6 +18,18 @@ const PROMPT = '黄昏下的混凝土美术馆，长焦，胶片颗粒，暖色�
 
 type Timeline = ReturnType<typeof gsap.timeline>
 
+/** 首页「06 数据」四格对应的 DOM 选择器与统计字段。 */
+const STAT_FIELDS: Array<[keyof SiteStats, string]> = [
+  ['pictureCount', '.assets'],
+  ['spaceCount', '.spaces'],
+  ['downloadCount', '.downloads'],
+  ['aiGeneratedCount', '.generated']
+]
+
+/** 场景 06 在整条故事线中的进度，计数动画从这里开始。 */
+const STATS_AT = 93.5
+const STATS_PROGRESS = STATS_AT / 100
+
 export interface HomeStory {
   /** Kills this page's timelines/ScrollTriggers, Lenis and listeners. Idempotent. */
   destroy: () => void
@@ -29,9 +42,14 @@ export interface HomeStory {
  * place that pulls those dependencies in. The returned `destroy()` is called by
  * the component on unmount and is safe to call more than once.
  */
-export function useHomeStory(rootRef: Ref<HTMLElement | null>): HomeStory {
+export function useHomeStory(
+  rootRef: Ref<HTMLElement | null>,
+  statsRef?: Ref<SiteStats | null>
+): HomeStory {
   let destroyed = false
   let reduced = false
+  /** 最近一次滚动进度，用于判断统计数字该补动画还是直接落值。 */
+  let lastProgress = 0
   let lenis: Lenis | null = null
   let introTimeline: Timeline | null = null
   let masterTimeline: Timeline | null = null
@@ -151,7 +169,10 @@ export function useHomeStory(rootRef: Ref<HTMLElement | null>): HomeStory {
         scrub: 0.8,
         anticipatePin: 1,
         invalidateOnRefresh: true,
-        onUpdate: (self) => updateUI(self.progress)
+        onUpdate: (self) => {
+          lastProgress = self.progress
+          updateUI(self.progress)
+        }
       }
     })
 
@@ -300,34 +321,53 @@ export function useHomeStory(rootRef: Ref<HTMLElement | null>): HomeStory {
       97.5
     )
 
-    function count(selector: string, target: number, decimals: number, at: number, duration: number): void {
-      const el = selectOne(selector)
-      if (!el) return
-      const value = { v: 0 }
-      el.textContent = decimals ? '0.0' : '0'
-      masterTimeline?.to(
-        value,
-        {
-          v: target,
-          duration,
-          onUpdate: () => {
-            el.textContent = value.v.toLocaleString('en-US', {
-              minimumFractionDigits: decimals,
-              maximumFractionDigits: decimals
-            })
-          }
-        },
-        at
-      )
-    }
-    count('.assets', 12480, 0, 93.5, 4)
-    count('.spaces', 36, 0, 93.5, 3.5)
-    count('.speed', 0.3, 1, 94, 3.5)
-    count('.uptime', 99.9, 1, 94, 3.5)
-
     // Keep pinned measurements correct without rebuilding the story.
     resizeHandler = () => ScrollTrigger.refresh()
     window.addEventListener('resize', resizeHandler)
+  }
+
+  /** 千分位整数，与设计稿的数字格式保持一致。 */
+  function formatStat(value: number): string {
+    return Math.round(value).toLocaleString('en-US')
+  }
+
+  function writeStat(selector: string, value: number): void {
+    const el = selectOne(selector)
+    if (el) el.textContent = formatStat(value)
+  }
+
+  function animateStat(selector: string, target: number, at: number): void {
+    const el = selectOne(selector)
+    if (!el || !masterTimeline) return
+    const state = { v: 0 }
+    masterTimeline.to(
+      state,
+      {
+        v: target,
+        duration: 3.5,
+        ease: 'none',
+        onUpdate: () => {
+          el.textContent = formatStat(state.v)
+        }
+      },
+      at
+    )
+  }
+
+  /**
+   * 把真实统计落进「06 数据」四格。
+   *
+   * 数据通常早于滚动到位：先在故事线里挂上计数动画，到场景时再滚上去；
+   * 无动画模式（reduced motion）或用户已经滚过该场景时，直接把最终值写进 DOM。
+   */
+  function applyStats(): void {
+    const stats = statsRef?.value
+    if (!stats) return
+    const shouldAnimate = !reduced && masterTimeline !== null && lastProgress < STATS_PROGRESS
+    STAT_FIELDS.forEach(([field, selector], index) => {
+      if (shouldAnimate) animateStat(selector, stats[field], STATS_AT + index * 0.15)
+      else writeStat(selector, stats[field])
+    })
   }
 
   function destroy(): void {
@@ -359,6 +399,10 @@ export function useHomeStory(rootRef: Ref<HTMLElement | null>): HomeStory {
       document.documentElement.classList.remove('reduced')
       reduced = false
     }
+  }
+
+  if (statsRef) {
+    watch(statsRef, applyStats, { immediate: true })
   }
 
   onMounted(() => {

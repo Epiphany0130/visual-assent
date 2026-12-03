@@ -60,3 +60,15 @@ test('keeps a single pinned stage after leaving and returning', async ({ page })
   await expect(page).toHaveURL(/\/$/)
   await expect(page.locator('.pin-spacer')).toHaveCount(1)
 })
+
+test('shows the live site stats from /site/stats on the archive scene', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const stats = await page.evaluate(async () => (await fetch('/api/site/stats')).json())
+  const read = async (selector: string) =>
+    Number((await page.locator(selector).innerText()).replace(/,/g, ''))
+  await expect.poll(() => read('.assets')).toBe(Number(stats.data.pictureCount))
+  expect(await read('.spaces')).toBe(Number(stats.data.spaceCount))
+  expect(await read('.downloads')).toBe(Number(stats.data.downloadCount))
+  expect(await read('.generated')).toBe(Number(stats.data.aiGeneratedCount))
+})

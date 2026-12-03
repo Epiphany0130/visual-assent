@@ -478,3 +478,15 @@ export interface AiTaskLogQueryRequest extends PageQuery {
   status?: number
   searchText?: string
 }
+
+/** 首页「06 数据」场景使用的站点统计（后端 Long 已归一化为数字）。 */
+export interface SiteStats {
+  /** 已通过审核的视觉素材数 */
+  pictureCount: number
+  /** 协作空间数 */
+  spaceCount: number
+  /** 累计成功下载次数 */
+  downloadCount: number
+  /** AI 成功生成次数 */
+  aiGeneratedCount: number
+}

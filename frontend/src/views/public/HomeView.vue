@@ -1,12 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AccountMenu from '@/components/business/AccountMenu.vue'
+import { siteApi } from '@/api'
+import type { SiteStats } from '@/api/types'
 import { useHomeStory } from '@/composables/useHomeStory'
 import './home/home.css'
 
 const root = ref<HTMLElement | null>(null)
-useHomeStory(root)
+/** 「06 数据」四格使用真实统计；加载完成前保留占位符，不显示写死的示意值。 */
+const stats = ref<SiteStats | null>(null)
+useHomeStory(root, stats)
+
+onMounted(async () => {
+  try {
+    stats.value = await siteApi.getStats()
+  } catch {
+    // 统计接口不可用时保持占位符，避免把示意数字当成真实数据展示
+  }
+})
 
 /** The prototype hid broken images so the gradient/ridge composition remains. */
 function hideBrokenImage(event: Event): void {
@@ -571,7 +583,7 @@ function hideBrokenImage(event: Event): void {
               <div class="stats">
                 <div class="stat">
                   <div class="stat-num">
-                    <span class="assets">12,480</span>
+                    <span class="assets">—</span>
                   </div>
                   <div class="stat-label">
                     视觉素材 / ASSETS
@@ -579,7 +591,7 @@ function hideBrokenImage(event: Event): void {
                 </div>
                 <div class="stat">
                   <div class="stat-num">
-                    <span class="spaces">36</span>
+                    <span class="spaces">—</span>
                   </div>
                   <div class="stat-label">
                     协作空间 / SPACES
@@ -587,18 +599,18 @@ function hideBrokenImage(event: Event): void {
                 </div>
                 <div class="stat">
                   <div class="stat-num">
-                    <span class="speed">0.3</span><em class="stat-unit">s</em>
+                    <span class="downloads">—</span>
                   </div>
                   <div class="stat-label">
-                    平均检索 / SEARCH
+                    累计下载 / DOWNLOADS
                   </div>
                 </div>
                 <div class="stat">
                   <div class="stat-num">
-                    <span class="uptime">99.9</span><em class="stat-unit">%</em>
+                    <span class="generated">—</span>
                   </div>
                   <div class="stat-label">
-                    服务可用 / UPTIME
+                    AI 生成 / GENERATED
                   </div>
                 </div>
               </div>

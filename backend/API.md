@@ -1159,6 +1159,36 @@
 
 ---
 
+## 12. 站点统计
+
+### `GET /site/stats` 🔓
+
+首页「06 数据」场景使用的公开统计，无需登录，仅返回聚合数字。
+
+**响应 `data`：**
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| pictureCount | Long | 已通过审核的视觉素材数 |
+| spaceCount | Long | 协作空间数 |
+| downloadCount | Long | 累计成功下载次数（`operation_log.operationType = download` 且成功） |
+| aiGeneratedCount | Long | AI 成功生成次数（`ai_generate_task.status = 2`） |
+
+**响应示例：**
+```json
+{
+  "code": 0,
+  "data": {
+    "pictureCount": "1284",
+    "spaceCount": "36",
+    "downloadCount": "8210",
+    "aiGeneratedCount": "412"
+  },
+  "message": ""
+}
+```
+
+---
+
 ## 附录：操作类型枚举
 
 | operationType | 含义 |

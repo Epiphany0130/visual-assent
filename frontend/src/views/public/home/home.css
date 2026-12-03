@@ -229,10 +229,19 @@
   z-index: 0;
 }
 .home .s1-back img {
-  object-position: 50% 42%;
+  object-position: 50% 44%;
+  /* 原片压得过暗，图像信息全被吃掉；提亮一档，只在下缘留出压暗承担文字。 */
+  filter: saturate(0.85) contrast(1.06) brightness(0.8);
 }
 .home .scene-1 .shade {
   z-index: 1;
+  background: linear-gradient(
+    to top,
+    rgba(10, 11, 13, 0.94) 0%,
+    rgba(10, 11, 13, 0.7) 28%,
+    rgba(10, 11, 13, 0.16) 62%,
+    rgba(10, 11, 13, 0.3) 100%
+  );
 }
 .home .ridge {
   position: absolute;
@@ -249,14 +258,16 @@
 }
 .home .s1-wrap {
   align-items: flex-end;
-  padding-bottom: 40px;
+  padding-bottom: 32px;
 }
+/* 开场标题刻意压到 ~7.6vw（原 12.5vw）：文案块底对齐，字号变小后
+   整块随之下沉，把画面上半部的雪峰与天空让出来，让图片先于文字成立。 */
 .home .s1-title {
   font-family: var(--home-cjk);
   font-weight: 900;
-  font-size: clamp(54px, 12.5vw, 188px);
-  line-height: 0.96;
-  letter-spacing: -0.055em;
+  font-size: clamp(44px, 7.6vw, 150px);
+  line-height: 1.02;
+  letter-spacing: -0.05em;
 }
 .home .s1-title .line {
   display: block;
@@ -267,17 +278,23 @@
   display: block;
 }
 .home .s1-lead {
-  margin-top: 28px;
+  margin-top: 26px;
   max-width: 36ch;
   font-size: clamp(14px, 1.2vw, 18px);
   line-height: 1.7;
   color: rgba(236, 230, 220, 0.7);
 }
+/* 文案沉到画面上后压在天空/云雾上，补一层极淡的暗影保住可读性。 */
+.home .s1-kicker,
+.home .s1-lead,
+.home .s1-meta {
+  text-shadow: 0 1px 16px rgba(10, 11, 13, 0.55);
+}
 .home .s1-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 28px;
-  margin-top: 36px;
+  margin-top: 30px;
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.18em;
@@ -718,12 +735,6 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
-.home .stat-unit {
-  font-style: normal;
-  font-size: 0.38em;
-  margin-left: 0.08em;
-  color: var(--bone);
-}
 .home .stat-label {
   margin-top: 10px;
   font-family: var(--font-mono);
@@ -1011,6 +1022,12 @@
 }
 @media (min-width: 1024px) and (max-width: 1199px) {
   .home .gen-card {
+    display: none;
+  }
+}
+/* 矮屏（<=880px 高）下，贴底的 SCROLL 提示会顶到右侧进度轨的末端标签，直接收起。 */
+@media (max-height: 880px) {
+  .home .scroll-cue {
     display: none;
   }
 }
