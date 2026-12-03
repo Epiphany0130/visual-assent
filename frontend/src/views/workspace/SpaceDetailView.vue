@@ -44,6 +44,7 @@ const activeTab = ref<TabKey>('pictures')
 const loading = ref(false)
 const error = ref<string | null>(null)
 const picturesVersion = ref(0)
+const uploadTabVisited = ref(false)
 const editOpen = ref(false)
 const deleteOpen = ref(false)
 const deleting = ref(false)
@@ -68,6 +69,11 @@ watch(visibleTabs, (tabs) => {
   if (!tabs.some((tab) => tab.key === activeTab.value)) {
     activeTab.value = tabs[0]?.key ?? 'pictures'
   }
+}, { immediate: true })
+
+// 上传 tab 首次进入后保持挂载，切到其他 tab 再回来时未提交的命名草稿仍在。
+watch(activeTab, (tab) => {
+  if (tab === 'upload') uploadTabVisited.value = true
 }, { immediate: true })
 
 function toMessage(cause: unknown, fallback: string): string {
@@ -249,17 +255,18 @@ onBeforeUnmount(() => {
             @changed="handleChanged"
           />
           <SpaceUploadTab
-            v-else-if="activeTab === 'upload'"
+            v-if="uploadTabVisited"
+            v-show="activeTab === 'upload'"
             :space="space"
             @uploaded="handleUploaded"
           />
           <SpaceMembersTab
-            v-else-if="activeTab === 'members'"
+            v-if="activeTab === 'members'"
             :space-id="spaceId"
             :permissions="space.permissionList"
           />
           <SpaceAnalysisTab
-            v-else-if="activeTab === 'analysis'"
+            v-if="activeTab === 'analysis'"
             :space-id="spaceId"
           />
         </div>

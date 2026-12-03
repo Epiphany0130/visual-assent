@@ -325,3 +325,26 @@ describe('SpaceDetailView', () => {
     expect(wrapper.get('[data-test="space-tab-pictures"]').attributes('aria-selected')).toBe('true')
   })
 })
+
+describe('SpaceDetailView upload draft retention', () => {
+  it('keeps upload drafts when switching to the pictures tab and back', async () => {
+    const wrapper = await mountDetail(OWNER_PERMISSIONS)
+
+    await wrapper.get('[data-test="space-tab-upload"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-test="upload-project-name"]').setValue('保留前缀')
+    await wrapper.get('[data-test="space-tab-pictures"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findComponent(SpaceUploadTab).attributes('style')).toContain('display: none')
+
+    await wrapper.get('[data-test="space-tab-upload"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="upload-project-name"]').isVisible()).toBe(true)
+    expect(
+      (wrapper.get('[data-test="upload-project-name"]').element as HTMLInputElement).value
+    ).toBe('保留前缀')
+  })
+})
