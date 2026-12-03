@@ -225,6 +225,8 @@ describe('AiGenerateView generation', () => {
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
 
+    expect(view.get('[data-test="save-result"]').attributes('disabled')).toBeDefined()
+    await view.get('[data-test="save-target"]').setValue('public')
     await view.get('[data-test="save-result"]').trigger('click')
     await flushPromises()
 
@@ -300,6 +302,7 @@ describe('AiGenerateView generation', () => {
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
 
+    await view.get('[data-test="save-target"]').setValue('public')
     await view.get('[data-test="save-result"]').trigger('click')
     await flushPromises()
     expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')

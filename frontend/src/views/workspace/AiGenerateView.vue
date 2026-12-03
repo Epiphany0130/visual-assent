@@ -66,7 +66,7 @@ const clearOpen = ref(false)
 
 const spaces = ref<SpaceVO[]>([])
 const targetsLoading = ref(false)
-const selectedTargetId = ref('public')
+const selectedTargetId = ref('')
 const saving = ref(false)
 const discardOpen = ref(false)
 const discarding = ref(false)
@@ -99,6 +99,13 @@ const submitLabel = computed(() => {
   if (submitting.value) return '提交中…'
   if (isActive.value) return '生成中…'
   return '开始生成'
+})
+
+const saveButtonLabel = computed(() => {
+  if (saving.value) return '保存中…'
+  if (!selectedTargetId.value) return '请选择保存位置'
+  if (selectedTargetId.value === 'public') return '保存到公共图库'
+  return '保存到空间'
 })
 
 function toMessage(cause: unknown, fallback: string): string {
@@ -165,6 +172,7 @@ function patchHistory(taskId: string, patch: Partial<AiHistoryItem>): void {
 async function saveResult(): Promise<void> {
   const result = displayResult.value
   if (!result || result.status !== 2 || result.pictureId || saving.value) return
+  if (!selectedTargetId.value) return
   saving.value = true
   saveError.value = ''
   try {
@@ -336,6 +344,7 @@ async function submit(next?: TaskParams): Promise<void> {
   pollError.value = ''
   saveError.value = ''
   discardOpen.value = false
+  selectedTargetId.value = ''
   try {
     const id = await aiApi.generate(params)
     if (!mounted || token !== taskToken) return
@@ -649,7 +658,10 @@ onBeforeUnmount(() => {
                 data-test="save-panel"
               >
                 <p class="ai__save-title">
-                  选择保存位置
+                  生成完成，选择保存位置
+                </p>
+                <p class="ai__note">
+                  选择后点击下方按钮才会入库；不选择不会进入任何图库。
                 </p>
                 <select
                   v-model="selectedTargetId"
@@ -657,6 +669,12 @@ onBeforeUnmount(() => {
                   data-test="save-target"
                   :disabled="saving || targetsLoading"
                 >
+                  <option
+                    value=""
+                    disabled
+                  >
+                    请选择保存位置
+                  </option>
                   <option value="public">
                     公共图库
                   </option>
@@ -700,10 +718,10 @@ onBeforeUnmount(() => {
                     type="button"
                     class="ai__primary"
                     data-test="save-result"
-                    :disabled="saving || discarding"
+                    :disabled="saving || discarding || !selectedTargetId"
                     @click="saveResult"
                   >
-                    {{ saving ? '保存中…' : '保存' }}
+                    {{ saveButtonLabel }}
                   </button>
                   <button
                     type="button"
