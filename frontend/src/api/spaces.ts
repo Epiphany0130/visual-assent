@@ -1,5 +1,10 @@
 import { clampPageSize, request } from './client'
 import { normalizePage, type RawPage } from './page'
+import {
+  normalizeLevel,
+  normalizeSpace,
+  normalizeSpaceUser
+} from './normalize'
 import type {
   LevelInfo,
   Page,
@@ -20,7 +25,8 @@ export const spaceApi = {
       method: 'post',
       data: { ...query, pageSize: clampPageSize(query.pageSize) }
     })
-    return normalizePage(raw)
+    const page = normalizePage(raw)
+    return { ...page, records: page.records.map(normalizeSpace) }
   },
 
   /** 管理后台空间分页：支持按 id / owner / 名称 / 等级 / 类型筛选。 */
@@ -30,15 +36,17 @@ export const spaceApi = {
       method: 'post',
       data: { ...query, pageSize: clampPageSize(query.pageSize) }
     })
-    return normalizePage(raw)
+    const page = normalizePage(raw)
+    return { ...page, records: page.records.map(normalizeSpace) }
   },
 
   add(payload: SpaceAddRequest): Promise<string> {
     return request<string>({ url: '/space/add', method: 'post', data: payload })
   },
 
+  /** 空间 owner/管理员编辑名称与描述；真实后端为 `/space/edit`。 */
   update(payload: SpaceUpdateRequest): Promise<boolean> {
-    return request<boolean>({ url: '/space/update', method: 'post', data: payload })
+    return request<boolean>({ url: '/space/edit', method: 'post', data: payload })
   },
 
   /** 管理员更新空间信息、等级与额度。 */
@@ -50,26 +58,35 @@ export const spaceApi = {
     return request<boolean>({ url: '/space/delete', method: 'delete', data: { id } })
   },
 
-  getVO(id: string): Promise<SpaceVO> {
-    return request<SpaceVO>({ url: '/space/get/vo', method: 'get', params: { id } })
+  async getVO(id: string): Promise<SpaceVO> {
+    const space = await request<SpaceVO>({ url: '/space/get/vo', method: 'get', params: { id } })
+    return normalizeSpace(space)
   },
 
-  listLevel(): Promise<LevelInfo[]> {
-    return request<LevelInfo[]>({ url: '/space/list/level', method: 'get' })
+  async listLevel(): Promise<LevelInfo[]> {
+    const levels = await request<LevelInfo[]>({ url: '/space/list/level', method: 'get' })
+    return levels.map(normalizeLevel)
   }
 }
 
 export const spaceUserApi = {
-  listMy(): Promise<SpaceUserVO[]> {
-    return request<SpaceUserVO[]>({ url: '/spaceUser/list/my', method: 'post' })
+  async listMy(): Promise<SpaceUserVO[]> {
+    const rows = await request<SpaceUserVO[]>({ url: '/spaceUser/list/my', method: 'post' })
+    return rows.map(normalizeSpaceUser)
   },
 
-  list(spaceId: string): Promise<SpaceUserVO[]> {
-    return request<SpaceUserVO[]>({ url: '/spaceUser/list', method: 'post', data: { spaceId } })
+  async list(spaceId: string): Promise<SpaceUserVO[]> {
+    const rows = await request<SpaceUserVO[]>({
+      url: '/spaceUser/list',
+      method: 'post',
+      data: { spaceId }
+    })
+    return rows.map(normalizeSpaceUser)
   },
 
-  add(payload: SpaceUserAddRequest): Promise<boolean> {
-    return request<boolean>({ url: '/spaceUser/add', method: 'post', data: payload })
+  /** 真实后端返回新成员记录 ID（Long → string）。 */
+  add(payload: SpaceUserAddRequest): Promise<string> {
+    return request<string>({ url: '/spaceUser/add', method: 'post', data: payload })
   },
 
   edit(payload: SpaceUserUpdateRequest): Promise<boolean> {

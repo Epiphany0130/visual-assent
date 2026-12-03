@@ -139,7 +139,7 @@ beforeEach(() => {
     categoryList: ['建筑']
   })
   vi.mocked(spaceUserApi.list).mockResolvedValue([member])
-  vi.mocked(spaceUserApi.add).mockResolvedValue(true)
+  vi.mocked(spaceUserApi.add).mockResolvedValue('sm01')
   vi.mocked(spaceUserApi.edit).mockResolvedValue(true)
   vi.mocked(spaceUserApi.remove).mockResolvedValue(true)
   vi.mocked(userApi.search).mockResolvedValue([])

@@ -182,8 +182,10 @@ export function useCollabRoom(options: UseCollabRoomOptions): UseCollabRoomRetur
   }
 
   function attach(socketInstance: CollabSocketLike): void {
+    let opened = false
     socketInstance.onopen = () => {
       if (socket !== socketInstance) return
+      opened = true
       connectionState.value = 'connected'
       status.value = 'ready'
     }
@@ -196,6 +198,13 @@ export function useCollabRoom(options: UseCollabRoomOptions): UseCollabRoomRetur
       socket = null
       if (manualClose || status.value === 'not-found') {
         connectionState.value = 'disconnected'
+        return
+      }
+      // 握手被拒绝（未登录/无权限/图片不存在）时不会触发 open，重连也不会成功，
+      // 直接进入 unavailable，避免前端无限重连。
+      if (!opened) {
+        connectionState.value = 'disconnected'
+        status.value = 'unavailable'
         return
       }
       connectionState.value = 'reconnecting'

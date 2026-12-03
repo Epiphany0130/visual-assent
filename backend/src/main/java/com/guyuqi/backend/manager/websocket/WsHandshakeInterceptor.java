@@ -14,6 +14,7 @@ import com.guyuqi.backend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -49,17 +50,20 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
             String pictureId = servletRequest.getParameter("pictureId");
             if (StrUtil.isBlank(pictureId)) {
                 log.error("缺少图片参数，拒绝握手");
+                response.setStatusCode(HttpStatus.FORBIDDEN);
                 return false;
             }
             User loginUser = userService.getLoginUser(servletRequest);
             if (ObjUtil.isEmpty(loginUser)) {
                 log.error("用户未登录，拒绝握手");
+                response.setStatusCode(HttpStatus.FORBIDDEN);
                 return false;
             }
             // 校验用户是否有该图片的权限
             Picture picture = pictureService.getById(pictureId);
             if (picture == null) {
                 log.error("图片不存在，拒绝握手");
+                response.setStatusCode(HttpStatus.FORBIDDEN);
                 return false;
             }
             Long spaceId = picture.getSpaceId();
@@ -68,16 +72,19 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
                 space = spaceService.getById(spaceId);
                 if (space == null) {
                     log.error("空间不存在，拒绝握手");
+                    response.setStatusCode(HttpStatus.FORBIDDEN);
                     return false;
                 }
                 if (space.getSpaceType() != SpaceTypeEnum.TEAM.getValue()) {
                     log.info("不是团队空间，拒绝握手");
+                    response.setStatusCode(HttpStatus.FORBIDDEN);
                     return false;
                 }
             }
             List<String> permissionList = spaceUserAuthManager.getPermissionList(space, loginUser);
             if (!permissionList.contains(SpaceUserPermissionConstant.PICTURE_EDIT)) {
                 log.error("没有图片编辑权限，拒绝握手");
+                response.setStatusCode(HttpStatus.FORBIDDEN);
                 return false;
             }
             // 设置 attributes

@@ -11,6 +11,8 @@ import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.ThrowUtils;
 import com.guyuqi.backend.manager.CosManager;
+import com.guyuqi.backend.manager.auth.SpaceUserAuthManager;
+import com.guyuqi.backend.manager.auth.model.SpaceUserPermissionConstant;
 import com.guyuqi.backend.manager.FileManager;
 import com.guyuqi.backend.manager.upload.FilePictureUpload;
 import com.guyuqi.backend.manager.upload.PictureUploadTemplate;
@@ -87,6 +89,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
     @Resource
     private LogService logService;
 
+    @Resource
+    private SpaceUserAuthManager spaceUserAuthManager;
+
     /**
      * 上传图片
      *
@@ -106,9 +111,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         if (spaceId != null) {
             Space space = spaceService.getById(spaceId);
             ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-            // 必须空间创建人（管理员）才能上传
-            ThrowUtils.throwIf(!loginUser.getId().equals(space.getUserId()),
-                    ErrorCode.NO_AUTH_ERROR, "没有空间权限");
+            // 与 @SaSpaceCheckPermission 保持一致：空间 owner/admin/editor 均拥有 picture:upload。
+            List<String> permissionList = spaceUserAuthManager.getPermissionList(space, loginUser);
+            ThrowUtils.throwIf(!permissionList.contains(SpaceUserPermissionConstant.PICTURE_UPLOAD),
+                    ErrorCode.NO_AUTH_ERROR, "没有空间上传权限");
             // 校验额度
             ThrowUtils.throwIf(space.getTotalCount() >= space.getMaxCount(),
                     ErrorCode.OPERATION_ERROR, "空间条数不足");
@@ -530,9 +536,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
                                                 PictureBatchUploadRequest pictureBatchUploadRequest,
                                                 User loginUser) {
         ThrowUtils.throwIf(files == null || files.length == 0, ErrorCode.PARAMS_ERROR, "上传文件不能为空");
-        ThrowUtils.throwIf(pictureBatchUploadRequest == null || StrUtil.isBlank(pictureBatchUploadRequest.getProjectName()),
-                ErrorCode.PARAMS_ERROR, "项目名称不能为空");
-        String projectName = pictureBatchUploadRequest.getProjectName();
+        ThrowUtils.throwIf(pictureBatchUploadRequest == null, ErrorCode.PARAMS_ERROR, "请求参数不能为空");
+        // 项目名称只用于命名前缀，未填写时使用默认值，避免前端单文件上传被 40000 拦截。
+        String projectName = StrUtil.blankToDefault(pictureBatchUploadRequest.getProjectName(), "未命名项目");
+        Long spaceId = pictureBatchUploadRequest.getSpaceId();
         String userName = loginUser.getUserName();
         String dateStr = DateUtil.formatDate(new Date());
         // 查询当天该用户已上传的图片数量，作为起始序号
@@ -542,17 +549,23 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
                 .count();
         List<PictureVO> result = new java.util.ArrayList<>();
         int uploadCount = 0;
+        String firstErrorMessage = null;
         for (int i = 0; i < files.length; i++) {
             MultipartFile file = files[i];
             // 跳过空文件
             if (file == null || file.isEmpty()) {
                 log.info("第 {} 个文件为空，已跳过", i + 1);
+                if (firstErrorMessage == null) {
+                    firstErrorMessage = "上传文件不能为空";
+                }
                 continue;
             }
             // 构造文件名：项目名称_上传人_日期_序号
             String picName = projectName + "_" + userName + "_" + dateStr + "_" + (todayCount + uploadCount + 1);
             PictureUploadRequest pictureUploadRequest = new PictureUploadRequest();
             pictureUploadRequest.setPicName(picName);
+            // 关键：批量接口必须把 spaceId 继续传给单文件上传，否则会误传到公共图库。
+            pictureUploadRequest.setSpaceId(spaceId);
             try {
                 PictureVO pictureVO = this.uploadPicture(file, pictureUploadRequest, loginUser);
                 log.info("图片上传成功，id = {}", pictureVO.getId());
@@ -560,7 +573,16 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
                 uploadCount++;
             } catch (Exception e) {
                 log.error("图片上传失败，文件名：{}", file.getOriginalFilename(), e);
+                if (firstErrorMessage == null) {
+                    firstErrorMessage = e instanceof BusinessException && StrUtil.isNotBlank(e.getMessage())
+                            ? e.getMessage() : "图片上传失败";
+                }
             }
+        }
+        // 单文件失败必须抛错，避免前端把空数组当成“上传成功”。
+        if (result.isEmpty()) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR,
+                    StrUtil.blankToDefault(firstErrorMessage, "图片上传失败"));
         }
         return result;
     }
@@ -582,12 +604,17 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         if (count > 1) {
             return;
         }
-        // FIXME 注意，这里的 url 包含了域名，实际上只要传 key 值（存储路径）就够了
-        cosManager.deleteObject(oldPicture.getUrl());
-        // 清理缩略图
-        String thumbnailUrl = oldPicture.getThumbnailUrl();
-        if (StrUtil.isNotBlank(thumbnailUrl)) {
-            cosManager.deleteObject(thumbnailUrl);
+        // 对象存储清理失败不应让已经完成的数据库删除/更新回滚或报错。
+        try {
+            // FIXME 注意，这里的 url 包含了域名，实际上只要传 key 值（存储路径）就够了
+            cosManager.deleteObject(oldPicture.getUrl());
+            // 清理缩略图
+            String thumbnailUrl = oldPicture.getThumbnailUrl();
+            if (StrUtil.isNotBlank(thumbnailUrl)) {
+                cosManager.deleteObject(thumbnailUrl);
+            }
+        } catch (Exception e) {
+            log.warn("清理图片文件失败，pictureId={}, url={}", oldPicture.getId(), oldPicture.getUrl(), e);
         }
     }
 
@@ -703,8 +730,13 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         if (CollUtil.isEmpty(pictureList)) {
             return Collections.emptyList();
         }
-        // 将目标颜色转为 Color 对象
-        Color targetColor = Color.decode(picColor);
+        // 将目标颜色转为 Color 对象；非法颜色返回参数错误而不是 50000。
+        Color targetColor;
+        try {
+            targetColor = Color.decode(picColor);
+        } catch (NumberFormatException e) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "颜色格式错误，需为 #RRGGBB");
+        }
         // 4. 计算相似度并排序
         List<Picture> sortedPictures = pictureList.stream()
                 .sorted(Comparator.comparingDouble(picture -> {
@@ -714,9 +746,13 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
                     if (StrUtil.isBlank(hexColor)) {
                         return Double.MAX_VALUE;
                     }
-                    Color pictureColor = Color.decode(hexColor);
-                    // 越大越相似
-                    return -ColorSimilarUtils.calculateSimilarity(targetColor, pictureColor);
+                    try {
+                        Color pictureColor = Color.decode(hexColor);
+                        // 越大越相似
+                        return -ColorSimilarUtils.calculateSimilarity(targetColor, pictureColor);
+                    } catch (NumberFormatException e) {
+                        return Double.MAX_VALUE;
+                    }
                 }))
                 // 取前 12 个
                 .limit(12)

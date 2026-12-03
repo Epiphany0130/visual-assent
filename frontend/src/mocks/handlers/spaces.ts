@@ -339,20 +339,13 @@ export const spaceHandlers = [
   }),
 
   http.post('*/api/space/update', async ({ request }) => {
-    const session = getMockSession()
-    if (!session) return fail(40100, '未登录')
+    // 真实后端 `/space/update` 仅管理员可用，用于调整等级与额度。
+    const session = adminSession()
+    if (!session) return fail(40100, '无权限')
     const body = (await request.json()) as SpaceAdminUpdateRequest
     if (!body.id) return fail(40000, '空间 id 不能为空')
     const space = mockSpaces.find((item) => item.id === body.id)
     if (!space) return fail(40400, '空间不存在')
-    if (!canManageSpace(space.id, session)) return fail(40300, '无权修改该空间')
-
-    // 等级与额度属于管理员字段，普通 owner 只能改名称与描述。
-    const wantsAdminFields =
-      body.spaceLevel !== undefined || body.maxSize !== undefined || body.maxCount !== undefined
-    if (wantsAdminFields && session.userRole !== 'admin') {
-      return fail(40300, '无权修改空间额度')
-    }
     if (body.spaceLevel !== undefined) {
       const level = mockSpaceLevels.find((item) => item.value === Number(body.spaceLevel))
       if (!level) return fail(40000, '空间级别不存在')
@@ -368,6 +361,25 @@ export const spaceHandlers = [
       if (!Number.isFinite(maxCount) || maxCount < 0) return fail(40000, '最大数量不合法')
       space.maxCount = Math.floor(maxCount)
     }
+
+    const spaceName = body.spaceName?.trim()
+    if (spaceName !== undefined) {
+      if (!spaceName) return fail(40000, '空间名称不能为空')
+      if (spaceName.length > 30) return fail(40000, '空间名称过长')
+      space.spaceName = spaceName
+    }
+    if (body.spaceDesc !== undefined) space.spaceDesc = body.spaceDesc.trim()
+    return ok(true)
+  }),
+
+  http.post('*/api/space/edit', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const body = (await request.json()) as { id?: string; spaceName?: string; spaceDesc?: string }
+    if (!body.id) return fail(40000, '空间 id 不能为空')
+    const space = mockSpaces.find((item) => item.id === body.id)
+    if (!space) return fail(40400, '空间不存在')
+    if (!canManageSpace(space.id, session)) return fail(40300, '无权修改该空间')
 
     const spaceName = body.spaceName?.trim()
     if (spaceName !== undefined) {

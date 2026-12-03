@@ -245,6 +245,17 @@ describe('useCollabRoom', () => {
     expect(factory).toHaveBeenCalledTimes(1)
   })
 
+  it('does not loop reconnecting when the handshake closes before open', () => {
+    const { room } = setup()
+    const socket = FakeSocket.instances[0]
+
+    // 握手被后端拒绝时只会触发 close，不会触发 open。
+    socket.onclose?.({} as CloseEvent)
+
+    expect(room.connectionState.value).toBe('disconnected')
+    expect(room.status.value).toBe('unavailable')
+  })
+
   it('exposes unavailable when the socket factory throws', () => {
     const room = useCollabRoom({
       pictureId: 'p01',

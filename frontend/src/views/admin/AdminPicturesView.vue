@@ -125,7 +125,7 @@ async function load(): Promise<void> {
       spaceId: spaceQuery.value.trim() || undefined,
       searchText: searchQuery.value.trim() || undefined
     }
-    const page = await pictureApi.listPage(query)
+    const page = await pictureApi.adminListPage(query)
     pictures.value = page.records
     total.value = page.total
     current.value = page.current

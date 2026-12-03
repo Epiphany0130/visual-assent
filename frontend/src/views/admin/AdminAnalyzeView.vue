@@ -280,9 +280,11 @@ onBeforeUnmount(() => {
         <div class="admin-usage__metric">
           <div class="admin-usage__head">
             <span>图片数量</span>
-            <span>{{ usage?.usedCount ?? 0 }} / {{ usage?.maxCount ?? 0 }} 张 · {{ formatPercent(countPercent) }}</span>
+            <span v-if="usage?.maxCount">{{ usage.usedCount }} / {{ usage.maxCount }} 张 · {{ formatPercent(countPercent) }}</span>
+            <span v-else>{{ usage?.usedCount ?? 0 }} 张 · 全站</span>
           </div>
           <div
+            v-if="usage?.maxCount"
             class="admin-usage__track"
             role="progressbar"
             aria-label="全站图片数量使用率"
@@ -299,9 +301,11 @@ onBeforeUnmount(() => {
         <div class="admin-usage__metric">
           <div class="admin-usage__head">
             <span>存储容量</span>
-            <span>{{ formatSize(usage?.usedSize) }} / {{ formatSize(usage?.maxSize) }} · {{ formatPercent(sizePercent) }}</span>
+            <span v-if="usage?.maxSize">{{ formatSize(usage.usedSize) }} / {{ formatSize(usage.maxSize) }} · {{ formatPercent(sizePercent) }}</span>
+            <span v-else>{{ formatSize(usage?.usedSize) }} · 全站</span>
           </div>
           <div
+            v-if="usage?.maxSize"
             class="admin-usage__track"
             role="progressbar"
             aria-label="全站存储容量使用率"

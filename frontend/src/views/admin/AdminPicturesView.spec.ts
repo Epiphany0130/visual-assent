@@ -7,6 +7,7 @@ import type { PictureVO } from '@/api/types'
 vi.mock('@/api/pictures', () => ({
   pictureApi: {
     listPage: vi.fn(),
+    adminListPage: vi.fn(),
     getVO: vi.fn(),
     remove: vi.fn(),
     update: vi.fn(),
@@ -64,7 +65,7 @@ async function mountView() {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(pictureApi.listPage).mockResolvedValue({
+  vi.mocked(pictureApi.adminListPage).mockResolvedValue({
     current: 1,
     pageSize: 10,
     total: 2,
@@ -82,7 +83,7 @@ describe('AdminPicturesView', () => {
 
     expect(wrapper.text()).toContain('黄昏天台 · 暖调')
     expect(wrapper.text()).toContain('雨后街角 · 青柠')
-    expect(pictureApi.listPage).toHaveBeenCalledWith(
+    expect(pictureApi.adminListPage).toHaveBeenCalledWith(
       expect.objectContaining({ current: 1, pageSize: 10 })
     )
 
@@ -93,7 +94,7 @@ describe('AdminPicturesView', () => {
     await wrapper.get('[data-test="picture-filter-form"]').trigger('submit')
     await flushPromises()
 
-    expect(pictureApi.listPage).toHaveBeenLastCalledWith(
+    expect(pictureApi.adminListPage).toHaveBeenLastCalledWith(
       expect.objectContaining({
         id: 'p06',
         name: '天台',
@@ -115,7 +116,7 @@ describe('AdminPicturesView', () => {
     await wrapper.get('[data-test="picture-filter-form"]').trigger('submit')
     await flushPromises()
 
-    expect(pictureApi.listPage).toHaveBeenLastCalledWith(
+    expect(pictureApi.adminListPage).toHaveBeenLastCalledWith(
       expect.objectContaining({
         category: '海报',
         tags: ['创意', '高清'],
@@ -183,7 +184,7 @@ describe('AdminPicturesView', () => {
     })
     expect(wrapper.get('[data-test="picture-success"]').text()).toContain('本次抓取 5 张')
     expect(wrapper.find('[data-test="batch-fetch-form"]').exists()).toBe(false)
-    expect(pictureApi.listPage).toHaveBeenCalledTimes(2)
+    expect(pictureApi.adminListPage).toHaveBeenCalledTimes(2)
   })
 
   it('deletes a picture only after confirmation', async () => {
@@ -196,7 +197,7 @@ describe('AdminPicturesView', () => {
     await flushPromises()
 
     expect(pictureApi.remove).toHaveBeenCalledWith('p06')
-    expect(pictureApi.listPage).toHaveBeenCalledTimes(2)
+    expect(pictureApi.adminListPage).toHaveBeenCalledTimes(2)
   })
 
   it('opens a detail drawer with picture metadata', async () => {

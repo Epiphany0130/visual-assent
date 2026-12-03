@@ -47,10 +47,9 @@
         "picture:view",
         "picture:upload",
         "picture:edit",
-        "picture:delete",
-        "picture:transfer"
+        "picture:delete"
       ],
-      "description": "查看图片、上传图片、修改图片、删除图片、流转图片"
+      "description": "查看图片、上传图片、修改图片、删除图片"
     },
     {
       "key": "admin",

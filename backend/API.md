@@ -19,16 +19,19 @@
 ```
 
 - `code = 0` 表示成功，其他为错误码
-- 分页响应中 `data` 为：
+- 分页响应中 `data` 为 MyBatis-Plus 的原始分页结构（注意字段是 `size`，不是 `pageSize`）：
 
 ```json
 {
-  "current": 1,
-  "pageSize": 10,
-  "total": 100,
-  "records": []
+  "records": [],
+  "total": "100",
+  "size": 10,
+  "current": "1",
+  "pages": "10"
 }
 ```
+
+- 所有 `Long` / 计数字段都会序列化为字符串（如 `id`、`total`、`current`、`maxSize`、`count`），避免前端精度丢失；前端统一归一化为数字后再参与计算。
 
 ### 权限说明
 
@@ -44,7 +47,7 @@
 | 角色 | 权限 |
 |------|------|
 | `viewer` | 查看图片 |
-| `editor` | 查看、上传、编辑图片 |
+| `editor` | 查看、上传、编辑、删除图片 |
 | `admin` | 全部权限（含成员管理、流转） |
 
 ---
@@ -208,17 +211,29 @@
 
 ---
 
+### `GET /user/search` 🔑
+
+按账号模糊搜索用户（最多 10 条），用于团队成员邀请。返回脱敏 `UserVO[]`。
+
+**Query 参数：**
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| account | String | | 账号关键字；为空返回空数组 |
+
+---
+
 ## 3. 图片模块
 
 ### `POST /picture/upload` 🏠
 
-上传图片（支持重新上传覆盖已有图片）。需要空间 `PICTURE_UPLOAD` 权限。
+上传图片（支持重新上传覆盖已有图片）。需要空间 `picture:upload` 权限。
 
 **Content-Type:** `multipart/form-data`
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| file | File | ✅* | 图片文件（与 fileUrl 二选一） |
+| file | File | ✅* | 图片文件（与 fileUrl 二选一），Spring 限制 10 MB |
 | id | Long | | 图片 id（传则覆盖更新） |
 | fileUrl | String | ✅* | 图片 URL（与 file 二选一） |
 | picName | String | | 图片名称 |
@@ -230,7 +245,7 @@
 
 ### `POST /picture/upload/url` 🏠
 
-通过 URL 上传图片。需要空间 `PICTURE_UPLOAD` 权限。
+通过 URL 上传图片。需要空间 `picture:upload` 权限。
 
 **请求体：** 同上传接口的 form 参数（以 JSON 形式传 `id`, `fileUrl`, `picName`, `spaceId`）
 
@@ -254,23 +269,25 @@
 
 ### `POST /picture/upload/batch/files` 🏠
 
-批量上传本地文件，自动按 `项目名称_上传人_日期_序号` 命名。需要空间 `PICTURE_UPLOAD` 权限。
+批量上传本地文件，自动按 `项目名称_上传人_日期_序号` 命名。需要空间 `picture:upload` 权限。
 
 **Content-Type:** `multipart/form-data`
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | files | File[] | ✅ | 图片文件数组 |
-| projectName | String | | 项目名称（命名前缀） |
-| spaceId | Long | | 空间 id |
+| projectName | String | | 项目名称（命名前缀），为空时使用 `未命名项目` |
+| spaceId | Long | | 空间 id；传入后图片归入该空间，不传为公共图库 |
 
-**响应 `data`：** `PictureVO[]`
+**响应 `data`：** `PictureVO[]`，只包含成功的图片；若全部失败则返回业务错误（`50001` + 首个失败原因），避免前端把空数组当成成功。
+
+> 前端逐项上传：为了拿到每个文件独立的结果，前端按单文件调用本接口并并发控制，失败项保留在队列中可重试。
 
 ---
 
 ### `POST /picture/delete` 🏠
 
-删除图片。需要空间 `PICTURE_DELETE` 权限。
+删除图片。需要空间 `picture:delete` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -348,7 +365,7 @@
 
 ### `POST /picture/list/page` 👑
 
-管理员分页查询图片列表。
+管理员分页查询图片列表（返回 `Page<PictureVO>`，可按审核状态与空间筛选；不会强制只返回已过审数据）。
 
 **请求体：** 同分页查询格式 + 以下字段：
 
@@ -371,7 +388,7 @@
 
 ### `POST /picture/list/page/vo` 🔓
 
-分页查询图片列表（脱敏）。公开图库无需登录，私有空间需要 `PICTURE_VIEW` 权限。
+分页查询图片列表（脱敏）。公开图库无需登录，私有空间需要 `picture:view` 权限。
 
 > `pageSize` 最大 20
 
@@ -381,7 +398,7 @@
 
 ### `POST /picture/edit` 🏠
 
-编辑图片信息（本人或管理员）。需要空间 `PICTURE_EDIT` 权限。
+编辑图片信息（本人或管理员）。需要空间 `picture:edit` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -423,7 +440,7 @@
 
 ### `POST /picture/search/image` 🏠
 
-以图搜图（上传文件），返回相似图片列表。需要空间 `PICTURE_VIEW` 权限。
+以图搜图（上传文件），返回相似图片列表。需要空间 `picture:view` 权限。
 
 **Content-Type:** `multipart/form-data`
 
@@ -437,7 +454,7 @@
 
 ### `GET /picture/search/image` 🏠
 
-以图搜图（通过 URL）。需要空间 `PICTURE_VIEW` 权限。
+以图搜图（通过 URL）。需要空间 `picture:view` 权限。
 
 **Query 参数：**
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
@@ -450,12 +467,12 @@
 
 ### `POST /picture/search/color` 🏠
 
-按颜色搜索图片。需要空间 `PICTURE_VIEW` 权限。
+按颜色搜索图片。需要空间 `picture:view` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| picColor | String | ✅ | 主色调名称 |
+| picColor | String | ✅ | 主色调 Hex，如 `#3366ff` |
 | spaceId | Long | | 空间 id |
 
 ---
@@ -589,7 +606,7 @@
 
 ### `POST /spaceUser/add` 🏠
 
-添加成员到空间。需要 `SPACE_USER_MANAGE` 权限。
+添加成员到空间。需要 `spaceUser:manage` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -602,7 +619,7 @@
 
 ### `POST /spaceUser/delete` 🏠
 
-从空间移除成员。需要 `SPACE_USER_MANAGE` 权限。
+从空间移除成员。需要 `spaceUser:manage` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -613,7 +630,7 @@
 
 ### `POST /spaceUser/get` 🏠
 
-查询某个成员在某个空间的信息。需要 `SPACE_USER_MANAGE` 权限。
+查询某个成员在某个空间的信息。需要 `spaceUser:manage` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -634,7 +651,7 @@
 
 ### `POST /spaceUser/list` 🏠
 
-查询空间成员列表。需要 `SPACE_USER_MANAGE` 权限。
+查询空间成员列表。需要 `spaceUser:manage` 权限。
 
 **请求体：**
 | 字段 | 类型 | 说明 |
@@ -649,7 +666,7 @@
 
 ### `POST /spaceUser/edit` 🏠
 
-编辑成员权限。需要 `SPACE_USER_MANAGE` 权限。
+编辑成员权限。需要 `spaceUser:manage` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -671,7 +688,7 @@
 
 ### `POST /picture/transfer/add` 🏠
 
-发起图片流转（将图片从一个空间移动到另一个空间）。需要 `PICTURE_TRANSFER` 权限。
+发起图片流转（将图片从一个空间移动到另一个空间）。需要 `picture:transfer` 权限。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -686,7 +703,7 @@
 
 ### `POST /picture/transfer/review` 🔑
 
-审核图片流转（空间管理员操作）。
+审核图片流转（目标空间管理员或系统管理员操作）。审核通过后的流转执行与审核状态在同一事务内提交，执行失败时审核状态回滚，记录保持待审核。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -1011,6 +1028,26 @@
 | filepath | String | ✅ | 文件路径 |
 
 **响应：** 文件流（`application/octet-stream`）
+
+---
+
+## 11. 协作 WebSocket
+
+### `WS /ws/picture/edit?pictureId={id}` 🔑
+
+握手校验 Cookie 会话、图片存在性与 `picture:edit` 权限；私有空间图片拒绝握手（HTTP 403）。
+
+客户端消息：
+
+```json
+{ "type": "ENTER_EDIT" }
+{ "type": "EXIT_EDIT" }
+{ "type": "EDIT_ACTION", "editAction": "ZOOM_IN" }
+```
+
+`editAction` 取值：`ZOOM_IN` / `ZOOM_OUT` / `ROTATE_LEFT` / `ROTATE_RIGHT`。
+
+服务端广播消息字段：`type`（`INFO` / `ERROR` / `ENTER_EDIT` / `EXIT_EDIT` / `EDIT_ACTION`）、`message`、`editAction`、`user`（`UserVO`，`id` 为字符串、时间为 ISO-8601）。未知 `type` 返回 `ERROR` 消息，不主动断开连接。
 
 ---
 

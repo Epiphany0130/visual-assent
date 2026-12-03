@@ -1,5 +1,6 @@
 import { clampPageSize, request } from './client'
 import { normalizePage, type RawPage } from './page'
+import { normalizeTransfer } from './normalize'
 import type {
   Page,
   PictureTransferVO,
@@ -15,12 +16,13 @@ export const transferApi = {
   },
 
   /** 按 ID 查询流转详情（用户侧状态回显使用）。 */
-  getVO(id: string): Promise<PictureTransferVO> {
-    return request<PictureTransferVO>({
+  async getVO(id: string): Promise<PictureTransferVO> {
+    const record = await request<PictureTransferVO>({
       url: '/picture/transfer/get/vo',
       method: 'get',
       params: { id }
     })
+    return normalizeTransfer(record)
   },
 
   /** 管理员查看全部流转记录。 */
@@ -30,7 +32,8 @@ export const transferApi = {
       method: 'post',
       data: { ...query, pageSize: clampPageSize(query.pageSize) }
     })
-    return normalizePage(raw)
+    const page = normalizePage(raw)
+    return { ...page, records: page.records.map(normalizeTransfer) }
   },
 
   /** 管理员待审队列：只返回 `reviewStatus = 0` 的记录。 */
@@ -40,7 +43,8 @@ export const transferApi = {
       method: 'post',
       data: { ...query, pageSize: clampPageSize(query.pageSize) }
     })
-    return normalizePage(raw)
+    const page = normalizePage(raw)
+    return { ...page, records: page.records.map(normalizeTransfer) }
   },
 
   /** 管理员审核：`reviewStatus` 1 通过、2 拒绝。 */

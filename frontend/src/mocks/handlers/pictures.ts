@@ -161,11 +161,11 @@ function todayCountForUser(userId: string): number {
   ).length
 }
 
-function filterPictures(body: PictureListBody): PictureVO[] {
+function filterPictures(body: PictureListBody, includeAllSpaces = false): PictureVO[] {
   return mockPictures.filter((picture) => {
     if (body.spaceId) {
       if (picture.spaceId !== body.spaceId) return false
-    } else if (picture.spaceId) {
+    } else if (!includeAllSpaces && picture.spaceId) {
       // 与真实接口一致：未传 spaceId 时只返回公共图库。
       return false
     }
@@ -218,6 +218,23 @@ function sortPictures(pictures: PictureVO[], body: PictureListBody): PictureVO[]
 }
 
 export const pictureHandlers = [
+  http.post('*/api/picture/list/page', async ({ request }) => {
+    if (!adminSession()) return fail(40100, '无权限')
+    const body = (await request.json()) as PictureListBody
+    const current = Math.max(1, Number(body.current) || 1)
+    const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Number(body.pageSize) || MAX_PAGE_SIZE))
+    const filtered = sortPictures(filterPictures(body, true), body)
+    const page: Page<PictureVO> = {
+      current,
+      pageSize,
+      total: filtered.length,
+      records: filtered
+        .slice((current - 1) * pageSize, current * pageSize)
+        .map(withPermissions)
+    }
+    return ok(page)
+  }),
+
   http.post('*/api/picture/list/page/vo', async ({ request }) => {
     const body = (await request.json()) as PictureListBody
     const current = Math.max(1, Number(body.current) || 1)

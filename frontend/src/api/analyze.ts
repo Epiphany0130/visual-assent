@@ -1,4 +1,12 @@
 import { request } from './client'
+import {
+  normalizeCategory,
+  normalizeSize,
+  normalizeSpace,
+  normalizeTag,
+  normalizeUsage,
+  normalizeUserAnalysis
+} from './normalize'
 import type {
   CategoryAnalysis,
   SizeAnalysis,
@@ -12,51 +20,57 @@ import type {
 
 /** 空间分析接口，全部走 `POST /space/analyze/*`。 */
 export const analyzeApi = {
-  usage(payload: SpaceAnalysisRequest): Promise<UsageAnalysis> {
-    return request<UsageAnalysis>({
+  async usage(payload: SpaceAnalysisRequest): Promise<UsageAnalysis> {
+    const usage = await request<UsageAnalysis>({
       url: '/space/analyze/usage',
       method: 'post',
       data: payload
     })
+    return normalizeUsage(usage)
   },
 
-  category(payload: SpaceAnalysisRequest): Promise<CategoryAnalysis[]> {
-    return request<CategoryAnalysis[]>({
+  async category(payload: SpaceAnalysisRequest): Promise<CategoryAnalysis[]> {
+    const list = await request<CategoryAnalysis[]>({
       url: '/space/analyze/category',
       method: 'post',
       data: payload
     })
+    return (list ?? []).map(normalizeCategory)
   },
 
-  tag(payload: SpaceAnalysisRequest): Promise<TagAnalysis[]> {
-    return request<TagAnalysis[]>({
+  async tag(payload: SpaceAnalysisRequest): Promise<TagAnalysis[]> {
+    const list = await request<TagAnalysis[]>({
       url: '/space/analyze/tag',
       method: 'post',
       data: payload
     })
+    return (list ?? []).map(normalizeTag)
   },
 
-  size(payload: SpaceAnalysisRequest): Promise<SizeAnalysis[]> {
-    return request<SizeAnalysis[]>({
+  async size(payload: SpaceAnalysisRequest): Promise<SizeAnalysis[]> {
+    const list = await request<SizeAnalysis[]>({
       url: '/space/analyze/size',
       method: 'post',
       data: payload
     })
+    return (list ?? []).map(normalizeSize)
   },
 
-  user(payload: UserAnalysisRequest): Promise<UserAnalysis[]> {
-    return request<UserAnalysis[]>({
+  async user(payload: UserAnalysisRequest): Promise<UserAnalysis[]> {
+    const list = await request<UserAnalysis[]>({
       url: '/space/analyze/user',
       method: 'post',
       data: payload
     })
+    return (list ?? []).map(normalizeUserAnalysis)
   },
 
-  rank(topN: number): Promise<SpaceVO[]> {
-    return request<SpaceVO[]>({
+  async rank(topN: number): Promise<SpaceVO[]> {
+    const list = await request<SpaceVO[]>({
       url: '/space/analyze/rank',
       method: 'post',
       data: { topN }
     })
+    return (list ?? []).map(normalizeSpace)
   }
 }

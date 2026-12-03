@@ -7,6 +7,7 @@ import com.guyuqi.backend.common.ResultUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理器
@@ -25,6 +26,14 @@ public class GlobalExceptionHandler {
     public BaseResponse<?> notPermissionExceptionHandler(NotPermissionException e) {
         log.error("NotPermissionException", e);
         return ResultUtils.error(ErrorCode.NO_AUTH_ERROR, e.getMessage());
+    }
+
+    /**
+     * 未匹配到路由时也返回统一信封，避免前端收到 Spring 默认 404 JSON 后报“响应格式异常”。
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public BaseResponse<?> noResourceFoundException(NoResourceFoundException e) {
+        return ResultUtils.error(ErrorCode.NOT_FOUND_ERROR, "请求数据不存在");
     }
 
     @ExceptionHandler(BusinessException.class)

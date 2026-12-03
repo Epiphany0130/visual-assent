@@ -484,7 +484,7 @@ describe('mock space update and delete api', () => {
   it('lets the owner update the space name and description', async () => {
     await login('demo')
 
-    const body = await request('/api/space/update', {
+    const body = await request('/api/space/edit', {
       id: 's01',
       spaceName: '改名后的空间',
       spaceDesc: '新的描述'
@@ -499,7 +499,7 @@ describe('mock space update and delete api', () => {
   it('forbids updates and deletes from a member who cannot manage the space', async () => {
     await login('demo')
 
-    const update = await request('/api/space/update', { id: 's02', spaceName: '越权改名' })
+    const update = await request('/api/space/edit', { id: 's02', spaceName: '越权改名' })
     expect(update.code).toBe(40300)
 
     const remove = await request('/api/space/delete', { id: 's02' }, 'DELETE')

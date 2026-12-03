@@ -9,11 +9,13 @@ import com.guyuqi.backend.constant.UserConstant;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.ThrowUtils;
+import com.guyuqi.backend.manager.auth.StpKit;
 import com.guyuqi.backend.model.dto.user.*;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.vo.user.LoginUserVO;
 import com.guyuqi.backend.model.vo.user.UserVO;
 import com.guyuqi.backend.service.UserService;
+import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.BeanUtils;
@@ -91,8 +93,16 @@ public class UserController {
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Long> addUser(@RequestBody UserAddRequest userAddRequest) {
         ThrowUtils.throwIf(userAddRequest == null, ErrorCode.PARAMS_ERROR);
+        String userAccount = userAddRequest.getUserAccount();
+        ThrowUtils.throwIf(StrUtil.isBlank(userAccount), ErrorCode.PARAMS_ERROR, "账号不能为空");
+        // 提前校验重复账号，避免直接落到数据库唯一索引后返回 50000。
+        boolean exists = userService.lambdaQuery()
+                .eq(User::getUserAccount, userAccount.trim())
+                .exists();
+        ThrowUtils.throwIf(exists, ErrorCode.PARAMS_ERROR, "账号重复");
         User user = new User();
         BeanUtils.copyProperties(userAddRequest, user);
+        user.setUserAccount(userAccount.trim());
         // 默认密码 12345678
         final String DEFAULT_PASSWORD = "12345678";
         String encryptPassword = userService.getEncryptPassword(DEFAULT_PASSWORD);
@@ -100,6 +110,24 @@ public class UserController {
         boolean result = userService.save(user);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
         return ResultUtils.success(user.getId());
+    }
+
+    /**
+     * 按账号模糊搜索用户（成员邀请使用，仅返回脱敏信息）
+     */
+    @GetMapping("/search")
+    public BaseResponse<List<UserVO>> searchUser(String account, HttpServletRequest request) {
+        // 需要登录，避免未登录枚举账号；任何登录用户都可以用于邀请成员。
+        userService.getLoginUser(request);
+        String keyword = StrUtil.trim(account);
+        if (StrUtil.isBlank(keyword)) {
+            return ResultUtils.success(List.of());
+        }
+        List<User> userList = userService.lambdaQuery()
+                .like(User::getUserAccount, keyword)
+                .last("limit 10")
+                .list();
+        return ResultUtils.success(userService.getUserVOList(userList));
     }
 
     /**
@@ -150,6 +178,10 @@ public class UserController {
         BeanUtils.copyProperties(userUpdateRequest, user);
         boolean result = userService.updateById(user);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+        // 封禁用户时立即吊销其空间会话，避免旧 token 继续访问注解鉴权接口
+        if (UserConstant.BAN_ROLE.equals(user.getUserRole())) {
+            StpKit.SPACE.logout(user.getId());
+        }
         return ResultUtils.success(true);
     }
 

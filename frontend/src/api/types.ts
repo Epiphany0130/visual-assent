@@ -370,11 +370,12 @@ export interface UserAnalysisRequest extends SpaceAnalysisRequest {
 /** 空间使用状态。 */
 export interface UsageAnalysis {
   usedSize: number
-  maxSize: number
-  sizeUsageRatio: number
+  /** 全站分析没有固定上限，后端会返回 null。 */
+  maxSize?: number
+  sizeUsageRatio?: number
   usedCount: number
-  maxCount: number
-  countUsageRatio: number
+  maxCount?: number
+  countUsageRatio?: number
 }
 
 /** 图片分类分析。 */

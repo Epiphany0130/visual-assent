@@ -1,5 +1,6 @@
 import { clampPageSize, request } from './client'
 import { normalizePage, type RawPage } from './page'
+import { normalizePicture } from './normalize'
 import type {
   Page,
   PictureAdminUpdateRequest,
@@ -19,11 +20,28 @@ export const pictureApi = {
       method: 'post',
       data: { ...query, pageSize: clampPageSize(query.pageSize) }
     })
-    return normalizePage(raw)
+    const page = normalizePage(raw)
+    return { ...page, records: page.records.map(normalizePicture) }
   },
 
-  getVO(id: string): Promise<PictureVO> {
-    return request<PictureVO>({ url: '/picture/get/vo', method: 'get', params: { id } })
+  /** 管理后台分页：可查看待审/拒绝与全部空间，按筛选条件原样查询。 */
+  async adminListPage(query: PictureQueryRequest): Promise<Page<PictureVO>> {
+    const raw = await request<RawPage<PictureVO>>({
+      url: '/picture/list/page',
+      method: 'post',
+      data: { ...query, pageSize: clampPageSize(query.pageSize) }
+    })
+    const page = normalizePage(raw)
+    return { ...page, records: page.records.map(normalizePicture) }
+  },
+
+  async getVO(id: string): Promise<PictureVO> {
+    const picture = await request<PictureVO>({
+      url: '/picture/get/vo',
+      method: 'get',
+      params: { id }
+    })
+    return normalizePicture(picture)
   },
 
   remove(id: string): Promise<boolean> {
@@ -49,35 +67,47 @@ export const pictureApi = {
     return request<TagCategory>({ url: '/picture/tag_category', method: 'get' })
   },
 
-  uploadByUrl(payload: PictureUploadUrlRequest): Promise<PictureVO> {
-    return request<PictureVO>({ url: '/picture/upload/url', method: 'post', data: payload })
+  async uploadByUrl(payload: PictureUploadUrlRequest): Promise<PictureVO> {
+    const picture = await request<PictureVO>({
+      url: '/picture/upload/url',
+      method: 'post',
+      data: payload
+    })
+    return normalizePicture(picture)
   },
 
-  uploadBatch(files: File[], payload: PictureBatchUploadRequest): Promise<PictureVO[]> {
+  async uploadBatch(files: File[], payload: PictureBatchUploadRequest): Promise<PictureVO[]> {
     const form = new FormData()
     for (const file of files) form.append('files', file)
     form.append('spaceId', payload.spaceId)
     if (payload.projectName) form.append('projectName', payload.projectName)
-    return request<PictureVO[]>({
+    const pictures = await request<PictureVO[]>({
       url: '/picture/upload/batch/files',
       method: 'post',
       data: form
     })
+    return pictures.map(normalizePicture)
   },
 
-  searchImage(file: File, limit?: number, threshold?: number): Promise<PictureVO[]> {
+  async searchImage(file: File, limit?: number, threshold?: number): Promise<PictureVO[]> {
     const form = new FormData()
     form.append('file', file)
     if (limit !== undefined) form.append('limit', String(limit))
     if (threshold !== undefined) form.append('threshold', String(threshold))
-    return request<PictureVO[]>({ url: '/picture/search/image', method: 'post', data: form })
+    const pictures = await request<PictureVO[]>({
+      url: '/picture/search/image',
+      method: 'post',
+      data: form
+    })
+    return pictures.map(normalizePicture)
   },
 
-  searchColor(picColor: string, spaceId?: string): Promise<PictureVO[]> {
-    return request<PictureVO[]>({
+  async searchColor(picColor: string, spaceId?: string): Promise<PictureVO[]> {
+    const pictures = await request<PictureVO[]>({
       url: '/picture/search/color',
       method: 'post',
       data: { picColor, spaceId }
     })
+    return pictures.map(normalizePicture)
   }
 }
