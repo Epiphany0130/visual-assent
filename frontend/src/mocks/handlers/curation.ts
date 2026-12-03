@@ -41,27 +41,57 @@ function tile(pick: Snapshot['picks'][number]): Tile {
   }
 }
 
+// 素材图在多个演示条目复用，单独记录实际画面主题。
+const subjects: Record<string, string> = {
+  'p02.jpg': '相机 摄影器材 镜头 camera',
+  'p03.jpg': '电脑 键盘 复古电子设备 computer',
+  'p04.jpg': '室内 办公室 走廊 玻璃隔断 office',
+  'p05.jpg': '抽象 彩色烟雾 abstract',
+  'p07.jpg': '相机 拍立得 摄影器材 camera',
+  'p08.jpg': '建筑 幕墙 建筑线条 building',
+  'p09.jpg': '自然 风景 山地 云雾 日落 landscape',
+  'p10.jpg': '建筑 美术馆 建筑线条 building'
+}
+
 export const curationHandlers = [
   http.post('*/api/curation/search', async ({ request }) => {
     if (!getMockSession()) return fail(40100, '请先登录')
     const { prompt } = await request.json() as { prompt: string }
     const count = Math.max(1, Math.min(20, Number(prompt.match(/(\d+)\s*张/)?.[1] ?? 8)))
-    const landscape = /横图|横版/.test(prompt)
+    const landscape = /横图|横版|横向/.test(prompt)
+    const portrait = /竖图|竖版|竖向/.test(prompt)
     const cold = /冷色/.test(prompt)
-    const architecture = /建筑/.test(prompt)
-    const ranked = publicPictures().map(photo => {
+    const warm = /暖色/.test(prompt)
+    const subject = prompt.toLowerCase()
+      .replace(/(?:排成|做成|做一组|用作|用于|适合放).*/, '')
+      .replace(/找出|帮我找|找|挑选|挑|给我|推荐|几张|一些|一组|[\d一二三四五六七八九十]+\s*张/g, '')
+      .replace(/冷色调?|暖色调?|横图|横版|横向|竖图|竖版|竖向|照片|图片|带有|有|的/g, '')
+      .split(/[\s，、。,.]+/)
+      .filter(Boolean)
+    const hasConstraint = landscape || portrait || cold || warm || subject.length > 0
+    const ranked = publicPictures().flatMap(photo => {
+      if (!hasConstraint) return []
+      const filename = photo.url.split('/').pop() ?? ''
+      const visualSubject = subjects[filename]
+      const metadata = [visualSubject, photo.name, photo.introduction, photo.category, ...(photo.tags ?? [])]
+        .join(' ').toLowerCase()
+      const matchingTerms = subject.filter(term => metadata.includes(term))
       const differences = []
+      if (subject.length && matchingTerms.length < subject.length) differences.push('画面主题只匹配部分描述')
       if (landscape && (photo.picWidth ?? 0) <= (photo.picHeight ?? 0)) differences.push('图片方向不同')
+      if (portrait && (photo.picWidth ?? 0) >= (photo.picHeight ?? 0)) differences.push('图片方向不同')
       if (cold && photo.dominantColor !== '冷灰') differences.push('主色偏离冷色')
-      if (architecture && !/建筑|幕墙|天台/.test(`${photo.category} ${photo.name} ${photo.aiAnalysis}`)) {
-        differences.push('建筑线条不明显')
-      }
-      return tile({
+      if (warm && !/暖橙|铁锈/.test(photo.dominantColor ?? '')) differences.push('主色偏离暖色')
+      const conditionCount = Number(subject.length > 0) + Number(landscape) + Number(portrait) + Number(cold) + Number(warm)
+      if (!matchingTerms.length && differences.length >= conditionCount) return []
+      return [tile({
         id: photo.id,
-        note: `${photo.dominantColor ?? '自然色'} · ${photo.category ?? photo.name}`,
+        note: matchingTerms.length
+          ? `匹配：${matchingTerms.join('、')}`
+          : `${photo.dominantColor ?? '自然色'} · ${photo.category ?? photo.name}`,
         difference: differences.join('、')
-      })
-    })
+      })]
+    }).sort((a, b) => Number(Boolean(a.difference)) - Number(Boolean(b.difference)))
     const matches = ranked.filter(photo => !photo.difference).slice(0, count)
     const similar = ranked.filter(photo => photo.difference).slice(0, count - matches.length)
     return ok({ prompt, count, layout: 1, matches, similar })
