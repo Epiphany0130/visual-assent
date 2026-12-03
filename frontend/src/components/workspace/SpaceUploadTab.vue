@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { pictureApi } from '@/api/pictures'
-import type { PictureUploadFileRequest, PictureUploadUrlRequest, PictureVO, SpaceVO } from '@/api/types'
-import { useUploadQueue, type UploadStatus } from '@/composables/useUploadQueue'
+import type { PictureUploadUrlRequest, PictureVO, SpaceVO } from '@/api/types'
+import { useUploadQueue } from '@/composables/useUploadQueue'
 import { parseTags } from '@/utils/tags'
 
 const props = defineProps<{ space: SpaceVO }>()
 const emit = defineEmits<{ uploaded: [] }>()
-
-const STATUS_LABELS: Record<UploadStatus, string> = {
-  waiting: '等待上传',
-  uploading: '上传中',
-  success: '已上传',
-  error: '上传失败'
-}
 
 const NAME_LIMIT = 128
 const INTRODUCTION_LIMIT = 512
@@ -26,36 +19,22 @@ interface UploadDraft {
   introduction: string
   category: string
   tags: string
-  expanded: boolean
-  saving: boolean
   error: string
 }
 
-const projectName = ref('')
 const url = ref('')
-const picName = ref('')
 const urlError = ref('')
 const urlSubmitting = ref(false)
+const urlMode = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const drafts = ref<UploadDraft[]>([])
+const activeId = ref('')
 const submitting = ref(false)
 const submitMessage = ref('')
 
 const { items, running, enqueue, run } = useUploadQueue<PictureVO>({
-  upload: (file) => pictureApi.upload(file, uploadPayload(file)),
-  onUploaded: (item, picture) => {
-    drafts.value.push({
-      itemId: item.id,
-      picture,
-      name: picture.name,
-      introduction: picture.introduction ?? '',
-      category: picture.category ?? '',
-      tags: (picture.tags ?? []).join(', '),
-      expanded: false,
-      saving: false,
-      error: ''
-    })
-  }
+  upload: (file) => pictureApi.upload(file, { spaceId: props.space.id, picName: defaultNameFor(file) }),
+  onUploaded: (item, picture) => addDraft(picture, item.id)
 })
 
 const quotaFull = computed(
@@ -64,27 +43,16 @@ const quotaFull = computed(
     (props.space.totalSize ?? 0) >= (props.space.maxSize ?? Number.POSITIVE_INFINITY)
 )
 const uploadDisabled = computed(() => quotaFull.value || running.value || submitting.value)
-const quotaText = computed(
-  () =>
-    `${props.space.totalCount ?? 0} / ${props.space.maxCount ?? '—'} 张 · ` +
-    `${formatSize(props.space.totalSize)} / ${formatSize(props.space.maxSize)}`
+const uploading = computed(() =>
+  items.value.filter((item) => item.status === 'waiting' || item.status === 'uploading')
 )
-const activeUploads = computed(() => items.value.filter((item) => item.status !== 'success'))
+const failedUploads = computed(() => items.value.filter((item) => item.status === 'error'))
+const activeDraft = computed(
+  () => drafts.value.find((draft) => draft.itemId === activeId.value) ?? drafts.value[0]
+)
 const dirtyDrafts = computed(() => drafts.value.filter(isDirty))
 const dirtyCount = computed(() => dirtyDrafts.value.length)
 const canSubmit = computed(() => drafts.value.length > 0 && !submitting.value && !running.value)
-
-function formatSize(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 B'
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
-  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${bytes} B`
-}
-
-function toMessage(cause: unknown, fallback: string): string {
-  return cause instanceof Error && cause.message ? cause.message : fallback
-}
 
 function mainName(fileName: string): string {
   const dot = fileName.lastIndexOf('.')
@@ -92,13 +60,25 @@ function mainName(fileName: string): string {
 }
 
 function defaultNameFor(file: File): string {
-  const base = mainName(file.name) || '未命名图片'
-  const prefix = projectName.value.trim()
-  return (prefix ? `${prefix}_${base}` : base).slice(0, NAME_LIMIT)
+  return (mainName(file.name) || '未命名图片').slice(0, NAME_LIMIT)
 }
 
-function uploadPayload(file: File): PictureUploadFileRequest {
-  return { spaceId: props.space.id, picName: defaultNameFor(file) }
+function toMessage(cause: unknown, fallback: string): string {
+  return cause instanceof Error && cause.message ? cause.message : fallback
+}
+
+function addDraft(picture: PictureVO, itemId: string): void {
+  const draft: UploadDraft = {
+    itemId,
+    picture,
+    name: picture.name,
+    introduction: picture.introduction ?? '',
+    category: picture.category ?? '',
+    tags: (picture.tags ?? []).join(', '),
+    error: ''
+  }
+  drafts.value.push(draft)
+  if (!activeId.value) activeId.value = draft.itemId
 }
 
 function tagsKey(value: string): string {
@@ -128,11 +108,22 @@ function validateDraft(draft: UploadDraft): string {
   return ''
 }
 
+function openPicker(): void {
+  if (uploadDisabled.value) return
+  fileInput.value?.click()
+}
+
+function toggleUrlMode(): void {
+  urlMode.value = !urlMode.value
+  urlError.value = ''
+}
+
 async function handleFiles(files: File[]): Promise<void> {
   if (uploadDisabled.value || !props.space.id || files.length === 0) return
   const before = drafts.value.length
   enqueue(files)
   await run()
+  items.value = items.value.filter((item) => item.status !== 'success')
   if (drafts.value.length > before) emit('uploaded')
 }
 
@@ -148,11 +139,6 @@ function handleDrop(event: DragEvent): void {
   void handleFiles(Array.from(event.dataTransfer?.files ?? []))
 }
 
-function openPicker(): void {
-  if (uploadDisabled.value) return
-  fileInput.value?.click()
-}
-
 function removeUpload(itemId: string): void {
   items.value = items.value.filter((item) => item.id !== itemId)
 }
@@ -160,16 +146,18 @@ function removeUpload(itemId: string): void {
 /** 只把改动过的行写给后端；未改动的行在提交时直接清出队列。 */
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
-  let invalid = false
+  let firstInvalidId = ''
   for (const draft of drafts.value) {
     const message = validateDraft(draft)
     if (message) {
       draft.error = message
-      draft.expanded = true
-      invalid = true
+      if (!firstInvalidId) firstInvalidId = draft.itemId
     }
   }
-  if (invalid) return
+  if (firstInvalidId) {
+    activeId.value = firstInvalidId
+    return
+  }
 
   const dirty = drafts.value.filter(isDirty)
   const clean = drafts.value.filter((draft) => !isDirty(draft))
@@ -180,7 +168,6 @@ async function submit(): Promise<void> {
   submitMessage.value = ''
   try {
     for (const draft of dirty) {
-      draft.saving = true
       draft.error = ''
       try {
         await pictureApi.edit({
@@ -194,8 +181,6 @@ async function submit(): Promise<void> {
         savedCount += 1
       } catch (cause) {
         draft.error = toMessage(cause, '保存失败，请稍后重试')
-      } finally {
-        draft.saving = false
       }
     }
   } finally {
@@ -205,6 +190,9 @@ async function submit(): Promise<void> {
   if (removedIds.size > 0) {
     drafts.value = drafts.value.filter((draft) => !removedIds.has(draft.itemId))
     items.value = items.value.filter((item) => !removedIds.has(item.id))
+    if (!drafts.value.some((draft) => draft.itemId === activeId.value)) {
+      activeId.value = drafts.value[0]?.itemId ?? ''
+    }
     emit('uploaded')
   }
   if (savedCount > 0) {
@@ -228,11 +216,10 @@ async function submitUrl(): Promise<void> {
   urlSubmitting.value = true
   try {
     const payload: PictureUploadUrlRequest = { fileUrl, spaceId: props.space.id }
-    const name = picName.value.trim()
-    if (name) payload.picName = name
-    await pictureApi.uploadByUrl(payload)
+    const picture = await pictureApi.uploadByUrl(payload)
+    addDraft(picture, `url-${picture.id}`)
     url.value = ''
-    picName.value = ''
+    urlMode.value = false
     emit('uploaded')
   } catch (cause) {
     urlError.value = toMessage(cause, 'URL 上传失败，请稍后重试')
@@ -244,262 +231,17 @@ async function submitUrl(): Promise<void> {
 
 <template>
   <section class="space-upload">
-    <div
-      class="space-upload__quota"
-      :class="{ 'space-upload__quota--full': quotaFull }"
+    <input
+      ref="fileInput"
+      class="space-upload__file-input"
+      data-test="upload-input"
+      type="file"
+      accept="image/*"
+      multiple
+      :disabled="uploadDisabled"
+      @click.stop
+      @change="handleFileInput"
     >
-      <div class="space-upload__quota-head">
-        <span class="space-upload__quota-label">空间额度</span>
-        <span
-          class="space-upload__quota-text"
-          data-test="upload-quota-text"
-        >{{ quotaText }}</span>
-      </div>
-      <p
-        v-if="quotaFull"
-        class="space-upload__quota-warning"
-        data-test="upload-quota-warning"
-        role="alert"
-      >
-        空间额度已满，暂时无法继续上传。请清理图片或升级空间后重试。
-      </p>
-    </div>
-
-    <div class="space-upload__block">
-      <label
-        class="space-upload__label"
-        for="upload-project-name"
-      >默认名称前缀（可选）</label>
-      <input
-        id="upload-project-name"
-        v-model="projectName"
-        class="space-upload__input-text"
-        data-test="upload-project-name"
-        type="text"
-        maxlength="40"
-        placeholder="例如：品牌项目"
-        :disabled="quotaFull"
-      >
-      <p class="space-upload__hint">
-        只用于生成默认名称，上传后仍可逐张修改。
-      </p>
-    </div>
-
-    <div class="space-upload__block">
-      <span class="space-upload__label">本地文件</span>
-      <div
-        class="space-upload__dropzone"
-        :class="{ 'space-upload__dropzone--disabled': uploadDisabled }"
-        data-test="upload-dropzone"
-        role="button"
-        :tabindex="uploadDisabled ? -1 : 0"
-        :aria-disabled="uploadDisabled"
-        @click="openPicker"
-        @keydown.enter.prevent="openPicker"
-        @keydown.space.prevent="openPicker"
-        @dragover.prevent
-        @drop.prevent="handleDrop"
-      >
-        <p class="space-upload__dropzone-title">
-          点击选择文件，或把图片拖到这里
-        </p>
-        <p class="space-upload__dropzone-hint">
-          支持单个或多个文件，单个文件不超过 10 MB。上传完成后可在下方逐张填写信息。
-        </p>
-        <input
-          ref="fileInput"
-          class="space-upload__file-input"
-          data-test="upload-input"
-          type="file"
-          accept="image/*"
-          multiple
-          :disabled="uploadDisabled"
-          @click.stop
-          @change="handleFileInput"
-        >
-      </div>
-    </div>
-
-    <form
-      class="space-upload__block"
-      data-test="upload-url-form"
-      @submit.prevent="submitUrl"
-    >
-      <label
-        class="space-upload__label"
-        for="upload-url"
-      >通过图片 URL 上传</label>
-      <div class="space-upload__url-row">
-        <input
-          id="upload-url"
-          v-model="url"
-          class="space-upload__input-text"
-          data-test="upload-url"
-          type="url"
-          placeholder="https://example.com/image.jpg"
-          :disabled="quotaFull"
-        >
-        <input
-          v-model="picName"
-          class="space-upload__input-text"
-          data-test="upload-pic-name"
-          type="text"
-          maxlength="60"
-          placeholder="图片名称（可选）"
-          :disabled="quotaFull"
-        >
-        <button
-          type="submit"
-          class="space-upload__button"
-          data-test="upload-url-submit"
-          :disabled="uploadDisabled || urlSubmitting"
-        >
-          {{ urlSubmitting ? '上传中…' : '上传 URL' }}
-        </button>
-      </div>
-      <p
-        v-if="urlError"
-        class="space-upload__error"
-        role="alert"
-      >
-        {{ urlError }}
-      </p>
-    </form>
-
-    <ul
-      v-if="activeUploads.length || drafts.length"
-      class="space-upload__items"
-      data-test="upload-items"
-    >
-      <li
-        v-for="item in activeUploads"
-        :key="item.id"
-        class="space-upload__item"
-        data-test="upload-failure"
-      >
-        <span class="space-upload__item-name">{{ item.name }}</span>
-        <span
-          class="space-upload__item-status"
-          :class="`space-upload__item-status--${item.status}`"
-        >{{ STATUS_LABELS[item.status] }}</span>
-        <span
-          v-if="item.error"
-          class="space-upload__item-error"
-          data-test="upload-item-error"
-        >{{ item.error }}</span>
-        <button
-          v-if="item.status === 'error'"
-          type="button"
-          class="space-upload__link"
-          @click="removeUpload(item.id)"
-        >
-          移除
-        </button>
-      </li>
-
-      <li
-        v-for="draft in drafts"
-        :key="draft.itemId"
-        class="space-upload__item space-upload__item--draft"
-        data-test="upload-item"
-      >
-        <img
-          class="space-upload__thumb"
-          :src="draft.picture.thumbnailUrl || draft.picture.url"
-          :alt="draft.name"
-        >
-        <div class="space-upload__draft-head">
-          <input
-            v-model="draft.name"
-            class="space-upload__input-text space-upload__name-input"
-            data-test="upload-item-name"
-            type="text"
-            :maxlength="NAME_LIMIT"
-            :disabled="draft.saving || submitting"
-          >
-          <div class="space-upload__draft-meta">
-            <span
-              class="space-upload__item-status"
-              :class="{
-                'space-upload__item-status--error': Boolean(draft.error),
-                'space-upload__item-status--uploading': draft.saving
-              }"
-            >{{ draft.saving ? '保存中…' : draft.error ? '保存失败' : isDirty(draft) ? '待同步' : '已上传' }}</span>
-            <button
-              type="button"
-              class="space-upload__link"
-              data-test="upload-item-more"
-              :disabled="draft.saving || submitting"
-              @click="draft.expanded = !draft.expanded"
-            >
-              {{ draft.expanded ? '收起' : '更多信息' }}
-            </button>
-          </div>
-        </div>
-
-        <div
-          v-if="draft.expanded"
-          class="space-upload__draft-extra"
-        >
-          <label class="space-upload__field">
-            <span>简介</span>
-            <textarea
-              v-model="draft.introduction"
-              data-test="upload-item-introduction"
-              rows="2"
-              :maxlength="INTRODUCTION_LIMIT"
-              :disabled="draft.saving || submitting"
-            />
-          </label>
-          <label class="space-upload__field">
-            <span>分类</span>
-            <input
-              v-model="draft.category"
-              data-test="upload-item-category"
-              type="text"
-              :maxlength="CATEGORY_LIMIT"
-              :disabled="draft.saving || submitting"
-            >
-          </label>
-          <label class="space-upload__field">
-            <span>标签（逗号分隔）</span>
-            <input
-              v-model="draft.tags"
-              data-test="upload-item-tags"
-              type="text"
-              :disabled="draft.saving || submitting"
-            >
-          </label>
-        </div>
-
-        <p
-          v-if="draft.error"
-          class="space-upload__item-error"
-          data-test="upload-save-error"
-        >
-          {{ draft.error }}
-        </p>
-      </li>
-    </ul>
-
-    <div
-      v-if="drafts.length"
-      class="space-upload__submit"
-    >
-      <span
-        class="space-upload__submit-count"
-        data-test="upload-pending-count"
-      >共 {{ drafts.length }} 张已上传，{{ dirtyCount }} 张待同步</span>
-      <button
-        type="button"
-        class="space-upload__button"
-        data-test="upload-submit"
-        :disabled="!canSubmit"
-        @click="submit"
-      >
-        {{ submitting ? '提交中…' : '提交' }}
-      </button>
-    </div>
 
     <p
       v-if="submitMessage"
@@ -509,6 +251,237 @@ async function submitUrl(): Promise<void> {
     >
       {{ submitMessage }}
     </p>
+
+    <div
+      v-if="!drafts.length"
+      class="space-upload__start"
+      data-test="upload-start"
+      @dragover.prevent
+      @drop.prevent="handleDrop"
+    >
+      <template v-if="!urlMode">
+        <button
+          type="button"
+          class="space-upload__upload-button"
+          data-test="upload-trigger"
+          :disabled="uploadDisabled"
+          @click="openPicker"
+        >
+          {{ running ? '上传中…' : '上传图片' }}
+        </button>
+
+        <p
+          v-if="uploading.length"
+          class="space-upload__progress"
+          data-test="upload-progress"
+          role="status"
+        >
+          正在上传 {{ uploading.length }} 张…
+        </p>
+
+        <ul
+          v-if="failedUploads.length"
+          class="space-upload__failures"
+        >
+          <li
+            v-for="item in failedUploads"
+            :key="item.id"
+            class="space-upload__failure"
+            data-test="upload-failure"
+          >
+            <span class="space-upload__failure-name">{{ item.name }}</span>
+            <span
+              class="space-upload__failure-error"
+              data-test="upload-item-error"
+            >{{ item.error }}</span>
+            <button
+              type="button"
+              class="space-upload__link"
+              @click="removeUpload(item.id)"
+            >
+              移除
+            </button>
+          </li>
+        </ul>
+
+        <p
+          v-if="quotaFull"
+          class="space-upload__warning"
+          data-test="upload-quota-warning"
+          role="alert"
+        >
+          空间额度已满，暂时无法继续上传。请清理图片或升级空间后重试。
+        </p>
+        <button
+          v-else
+          type="button"
+          class="space-upload__url-toggle"
+          data-test="upload-url-toggle"
+          @click="toggleUrlMode"
+        >
+          或通过图片 URL 上传
+        </button>
+      </template>
+
+      <template v-else>
+        <form
+          class="space-upload__url-form"
+          data-test="upload-url-form"
+          @submit.prevent="submitUrl"
+        >
+          <input
+            v-model="url"
+            class="space-upload__input"
+            data-test="upload-url"
+            type="url"
+            placeholder="粘贴图片 URL"
+            :disabled="urlSubmitting"
+          >
+          <button
+            type="submit"
+            class="space-upload__confirm"
+            data-test="upload-url-submit"
+            :disabled="urlSubmitting"
+          >
+            {{ urlSubmitting ? '添加中…' : '添加' }}
+          </button>
+        </form>
+
+        <p
+          v-if="urlError"
+          class="space-upload__error"
+          role="alert"
+        >
+          {{ urlError }}
+        </p>
+
+        <button
+          type="button"
+          class="space-upload__url-toggle"
+          data-test="upload-url-toggle"
+          @click="toggleUrlMode"
+        >
+          返回文件上传
+        </button>
+      </template>
+    </div>
+
+    <template v-else>
+      <div class="space-upload__editor-head">
+        <div
+          v-if="drafts.length > 1"
+          class="space-upload__thumbs"
+        >
+          <button
+            v-for="draft in drafts"
+            :key="draft.itemId"
+            type="button"
+            class="space-upload__thumb"
+            :class="{ 'space-upload__thumb--active': draft.itemId === activeDraft?.itemId }"
+            data-test="upload-thumb"
+            :aria-label="`编辑图片：${draft.name}`"
+            :aria-current="draft.itemId === activeDraft?.itemId"
+            @click="activeId = draft.itemId"
+          >
+            <img
+              :src="draft.picture.thumbnailUrl || draft.picture.url"
+              alt=""
+            >
+            <span
+              v-if="isDirty(draft)"
+              class="space-upload__thumb-dot"
+            />
+          </button>
+        </div>
+        <button
+          type="button"
+          class="space-upload__add-more"
+          data-test="upload-add-more"
+          :disabled="uploadDisabled"
+          @click="openPicker"
+        >
+          + 继续上传
+        </button>
+      </div>
+
+      <article
+        v-if="activeDraft"
+        class="space-upload__editor"
+        data-test="upload-editor"
+      >
+        <div class="space-upload__preview">
+          <img
+            data-test="upload-preview"
+            :src="activeDraft.picture.thumbnailUrl || activeDraft.picture.url"
+            :alt="activeDraft.name"
+          >
+        </div>
+
+        <label class="space-upload__field">
+          <span>名称</span>
+          <input
+            v-model="activeDraft.name"
+            data-test="upload-item-name"
+            type="text"
+            :maxlength="NAME_LIMIT"
+            :disabled="submitting"
+          >
+        </label>
+        <label class="space-upload__field">
+          <span>简介</span>
+          <textarea
+            v-model="activeDraft.introduction"
+            data-test="upload-item-introduction"
+            rows="3"
+            :maxlength="INTRODUCTION_LIMIT"
+            :disabled="submitting"
+          />
+        </label>
+        <label class="space-upload__field">
+          <span>分类</span>
+          <input
+            v-model="activeDraft.category"
+            data-test="upload-item-category"
+            type="text"
+            :maxlength="CATEGORY_LIMIT"
+            :disabled="submitting"
+          >
+        </label>
+        <label class="space-upload__field">
+          <span>标签（逗号分隔）</span>
+          <input
+            v-model="activeDraft.tags"
+            data-test="upload-item-tags"
+            type="text"
+            :disabled="submitting"
+          >
+        </label>
+
+        <p
+          v-if="activeDraft.error"
+          class="space-upload__error"
+          data-test="upload-save-error"
+        >
+          {{ activeDraft.error }}
+        </p>
+
+        <div class="space-upload__submit">
+          <span
+            class="space-upload__submit-count"
+            data-test="upload-pending-count"
+          >共 {{ drafts.length }} 张，{{ dirtyCount }} 张待同步</span>
+          <button
+            type="button"
+            class="space-upload__submit-button"
+            data-test="upload-submit"
+            :disabled="!canSubmit"
+            @click="submit"
+          >
+            {{ submitting ? '提交中…' : '提交' }}
+          </button>
+        </div>
+      </article>
+    </template>
   </section>
 </template>
 
@@ -516,128 +489,8 @@ async function submitUrl(): Promise<void> {
 .space-upload {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   width: 100%;
-}
-
-.space-upload__quota {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 18px;
-  background: var(--charcoal);
-  border: 1px solid var(--ash);
-  border-radius: var(--radius-card);
-}
-
-.space-upload__quota--full {
-  border-color: color-mix(in srgb, var(--ember) 55%, transparent);
-}
-
-.space-upload__quota-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.space-upload__quota-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--dusk);
-}
-
-.space-upload__quota-text {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--haze);
-}
-
-.space-upload__quota-warning {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ember);
-}
-
-.space-upload__block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.space-upload__label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--haze);
-}
-
-.space-upload__hint {
-  font-size: 12px;
-  color: var(--haze);
-}
-
-.space-upload__input-text {
-  width: 100%;
-  min-width: 0;
-  padding: 10px 14px;
-  font-family: var(--font-body);
-  font-size: 14px;
-  color: var(--bone);
-  background: var(--charcoal);
-  border: 1px solid var(--ash);
-  border-radius: 8px;
-}
-
-.space-upload__input-text:focus {
-  border-color: color-mix(in srgb, var(--volt) 55%, transparent);
-  outline: none;
-}
-
-.space-upload__input-text:disabled {
-  opacity: 0.5;
-}
-
-.space-upload__dropzone {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
-  padding: 36px 20px;
-  text-align: center;
-  cursor: pointer;
-  background: color-mix(in srgb, var(--charcoal) 60%, transparent);
-  border: 1px dashed var(--ash);
-  border-radius: var(--radius-card);
-  transition: border-color 0.2s ease;
-}
-
-.space-upload__dropzone:hover,
-.space-upload__dropzone:focus-visible {
-  border-color: color-mix(in srgb, var(--volt) 55%, transparent);
-  outline: none;
-}
-
-.space-upload__dropzone--disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.space-upload__dropzone-title {
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--bone);
-}
-
-.space-upload__dropzone-hint {
-  font-size: 13px;
-  color: var(--haze);
 }
 
 .space-upload__file-input {
@@ -649,26 +502,27 @@ async function submitUrl(): Promise<void> {
   pointer-events: none;
 }
 
-.space-upload__url-row {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
-  gap: 10px;
+.space-upload__start {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   align-items: center;
+  padding: 64px 24px;
+  text-align: center;
+  background: color-mix(in srgb, var(--charcoal) 60%, transparent);
+  border: 1px dashed var(--ash);
+  border-radius: var(--radius-card);
 }
 
-@media (max-width: 640px) {
-  .space-upload__url-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.space-upload__button {
-  padding: 10px 18px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.space-upload__upload-button {
+  width: min(320px, 100%);
+  padding: 16px 28px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--night);
+  cursor: pointer;
   background: var(--dusk);
   border: 1px solid var(--dusk);
   border-radius: var(--radius-pill);
@@ -677,17 +531,132 @@ async function submitUrl(): Promise<void> {
     border-color 0.2s ease;
 }
 
-.space-upload__button:hover:not(:disabled) {
+.space-upload__upload-button:hover:not(:disabled) {
   background: var(--ember);
   border-color: var(--ember);
 }
 
-.space-upload__button:disabled {
+.space-upload__upload-button:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
 
+.space-upload__url-toggle {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--haze);
+  text-decoration: underline;
+  background: transparent;
+  border: 0;
+}
+
+.space-upload__url-toggle:hover {
+  color: var(--volt);
+}
+
+.space-upload__url-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  width: min(560px, 100%);
+}
+
+.space-upload__input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--bone);
+  background: var(--charcoal);
+  border: 1px solid var(--ash);
+  border-radius: 8px;
+}
+
+.space-upload__input:focus {
+  border-color: color-mix(in srgb, var(--volt) 55%, transparent);
+  outline: none;
+}
+
+.space-upload__confirm {
+  padding: 10px 18px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--bone);
+  background: transparent;
+  border: 1px solid var(--ash);
+  border-radius: 8px;
+}
+
+.space-upload__confirm:hover:not(:disabled) {
+  color: var(--volt);
+  border-color: color-mix(in srgb, var(--volt) 55%, transparent);
+}
+
+.space-upload__confirm:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.space-upload__progress {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--dusk);
+}
+
+.space-upload__failures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(560px, 100%);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.space-upload__failure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--ember);
+  background: color-mix(in srgb, var(--ember) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ember) 35%, transparent);
+  border-radius: 8px;
+}
+
+.space-upload__failure-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-upload__failure-error {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.space-upload__warning {
+  width: min(560px, 100%);
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ember);
+  background: color-mix(in srgb, var(--ember) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ember) 35%, transparent);
+  border-radius: 8px;
+}
+
 .space-upload__error {
+  width: 100%;
   padding: 10px 14px;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -707,53 +676,22 @@ async function submitUrl(): Promise<void> {
   border-radius: 8px;
 }
 
-.space-upload__items {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  overflow: hidden;
-  background: var(--ash);
-  border: 1px solid var(--ash);
-  border-radius: var(--radius-card);
+.space-upload__link {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--haze);
+  text-decoration: underline;
+  background: transparent;
+  border: 0;
 }
 
-.space-upload__item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--charcoal);
+.space-upload__link:hover {
+  color: var(--volt);
 }
 
-.space-upload__item--draft {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: start;
-}
-
-.space-upload__thumb {
-  width: 72px;
-  height: 54px;
-  object-fit: cover;
-  border-radius: 6px;
-  background: var(--night);
-}
-
-.space-upload__draft-head {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.space-upload__name-input {
-  padding: 8px 12px;
-  font-size: 13px;
-}
-
-.space-upload__draft-meta {
+.space-upload__editor-head {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -761,11 +699,86 @@ async function submitUrl(): Promise<void> {
   justify-content: space-between;
 }
 
-.space-upload__draft-extra {
-  display: grid;
-  grid-column: 1 / -1;
-  gap: 10px;
+.space-upload__thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.space-upload__thumb {
+  position: relative;
+  width: 64px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--night);
+  border: 1px solid var(--ash);
+  border-radius: 6px;
+}
+
+.space-upload__thumb img {
   width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.space-upload__thumb--active {
+  border-color: var(--volt);
+}
+
+.space-upload__thumb-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  background: var(--volt);
+  border-radius: 50%;
+}
+
+.space-upload__add-more {
+  padding: 8px 14px;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--haze);
+  background: transparent;
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-pill);
+}
+
+.space-upload__add-more:hover:not(:disabled) {
+  color: var(--bone);
+  border-color: var(--haze);
+}
+
+.space-upload__add-more:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.space-upload__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.space-upload__preview {
+  width: 100%;
+  overflow: hidden;
+  background: var(--charcoal);
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-card);
+}
+
+.space-upload__preview img {
+  display: block;
+  width: 100%;
+  max-height: 560px;
+  object-fit: contain;
 }
 
 .space-upload__field {
@@ -782,73 +795,26 @@ async function submitUrl(): Promise<void> {
 .space-upload__field input,
 .space-upload__field textarea {
   width: 100%;
-  padding: 8px 12px;
+  padding: 10px 14px;
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: 14px;
   letter-spacing: normal;
   text-transform: none;
   color: var(--bone);
-  background: var(--night);
+  background: var(--charcoal);
   border: 1px solid var(--ash);
-  border-radius: 6px;
+  border-radius: 8px;
   resize: vertical;
 }
 
-.space-upload__field input:focus-visible,
-.space-upload__field textarea:focus-visible {
-  border-color: var(--volt);
+.space-upload__field input:focus,
+.space-upload__field textarea:focus {
+  border-color: color-mix(in srgb, var(--volt) 55%, transparent);
   outline: none;
 }
 
-.space-upload__item-name {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--bone);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.space-upload__item-status {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--haze);
-}
-
-.space-upload__item-status--uploading {
-  color: var(--dusk);
-}
-
-.space-upload__item-status--error {
-  color: var(--ember);
-}
-
-.space-upload__item-error {
-  width: 100%;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ember);
-}
-
-.space-upload__link {
-  padding: 0;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  color: var(--haze);
-  text-decoration: underline;
-  background: transparent;
-  border: 0;
-}
-
-.space-upload__link:hover:not(:disabled) {
-  color: var(--volt);
-}
-
-.space-upload__link:disabled {
-  cursor: not-allowed;
+.space-upload__field input:disabled,
+.space-upload__field textarea:disabled {
   opacity: 0.5;
 }
 
@@ -858,15 +824,49 @@ async function submitUrl(): Promise<void> {
   gap: 12px 18px;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
-  background: var(--charcoal);
-  border: 1px solid var(--ash);
-  border-radius: var(--radius-card);
+  padding-top: 4px;
 }
 
 .space-upload__submit-count {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--haze);
+}
+
+.space-upload__submit-button {
+  width: 100%;
+  padding: 14px 24px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--night);
+  cursor: pointer;
+  background: var(--dusk);
+  border: 1px solid var(--dusk);
+  border-radius: 8px;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.space-upload__submit-button:hover:not(:disabled) {
+  background: var(--ember);
+  border-color: var(--ember);
+}
+
+.space-upload__submit-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+@media (max-width: 640px) {
+  .space-upload__start {
+    padding: 44px 18px;
+  }
+
+  .space-upload__url-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

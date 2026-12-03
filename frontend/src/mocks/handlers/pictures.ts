@@ -146,9 +146,13 @@ function buildUploadedPicture(
 ): PictureVO {
   const now = new Date().toISOString()
   const extension = (source.name.split('.').pop() || 'jpg').toLowerCase()
+  const id = nextPictureId()
+  // 本地 mock 没有对象存储，用已有 mock 图作为上传后的预览占位。
+  const placeholderIndex = (Number(id.replace(/^p/, '')) % 12) + 1
+  const placeholderUrl = `/mock/pictures/p${String(placeholderIndex).padStart(2, '0')}.jpg`
   return {
-    id: nextPictureId(),
-    url: source.url ?? `/mock/uploads/${source.name || `image.${extension}`}`,
+    id,
+    url: source.url ?? placeholderUrl,
     name,
     picSize: source.size,
     picFormat: extension === 'jpeg' ? 'jpg' : extension,

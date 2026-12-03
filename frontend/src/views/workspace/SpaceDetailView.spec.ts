@@ -333,7 +333,8 @@ describe('SpaceDetailView upload draft retention', () => {
     await wrapper.get('[data-test="space-tab-upload"]').trigger('click')
     await flushPromises()
 
-    await wrapper.get('[data-test="upload-project-name"]').setValue('保留前缀')
+    await wrapper.get('[data-test="upload-url-toggle"]').trigger('click')
+    await wrapper.get('[data-test="upload-url"]').setValue('https://cdn.example.com/keep.jpg')
     await wrapper.get('[data-test="space-tab-pictures"]').trigger('click')
     await flushPromises()
 
@@ -342,9 +343,9 @@ describe('SpaceDetailView upload draft retention', () => {
     await wrapper.get('[data-test="space-tab-upload"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('[data-test="upload-project-name"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-test="upload-url"]').isVisible()).toBe(true)
     expect(
-      (wrapper.get('[data-test="upload-project-name"]').element as HTMLInputElement).value
-    ).toBe('保留前缀')
+      (wrapper.get('[data-test="upload-url"]').element as HTMLInputElement).value
+    ).toBe('https://cdn.example.com/keep.jpg')
   })
 })

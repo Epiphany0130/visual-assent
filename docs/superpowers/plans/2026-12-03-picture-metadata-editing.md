@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-03-picture-metadata-editing-design.md`
 
+> 实现后的 UI 调整：上传首屏只保留“上传图片”按钮，URL 模式只保留 URL 输入框；图片入库后展示大图预览 + 表单，多图用缩略图切换。以设计文档的“交互草图”为准。
+
 ## Global Constraints
 
 - 只使用现有视觉 token（`--night/--charcoal/--ash/--bone/--haze/--volt/--ember/--dusk`），不引入 Arco 默认样式；文案中文。
