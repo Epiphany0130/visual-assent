@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('gallery loads public cards and opens the picture route', async ({ page }) => {
-  await page.goto('/gallery/browse')
+  await page.goto('/gallery')
   await expect(page.getByRole('heading', { name: '公共图库' })).toBeVisible()
   const firstCard = page.getByRole('link', { name: /黄昏天台/ }).first()
   await expect(firstCard).toBeVisible()
@@ -22,7 +22,7 @@ test('gallery restores search and sort from the URL and writes searches back', a
 })
 
 test('gallery paginates with explicit page controls', async ({ page }) => {
-  await page.goto('/gallery/browse')
+  await page.goto('/gallery')
   await expect(page.locator('[data-test="gallery-pager"]')).toContainText('第 1 / 2 页')
   await expect(page.locator('[data-test="picture-card"]')).toHaveCount(20)
 

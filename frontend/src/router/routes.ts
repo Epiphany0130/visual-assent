@@ -30,17 +30,14 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
         {
           path: 'gallery',
           name: 'gallery',
-          beforeEnter: to => ['q', 'category', 'tags', 'sort', 'page', 'color'].some(key => key in to.query)
-            ? { name: 'gallery-browse', query: to.query }
-            : true,
-          component: () => import('@/views/public/CurationView.vue'),
-          meta: { title: '策展台' }
-        },
-        {
-          path: 'gallery/browse',
-          name: 'gallery-browse',
           component: () => import('@/views/public/GalleryView.vue'),
           meta: { title: '图库' }
+        },
+        {
+          path: 'curation',
+          name: 'curation',
+          component: () => import('@/views/public/CurationView.vue'),
+          meta: { title: '策展台' }
         },
         {
           path: 'p/:id',

@@ -19,7 +19,7 @@ test('390px pages do not scroll horizontally', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /每一帧/ })).toBeVisible()
   await expectNoHorizontalOverflow(page)
 
-  await page.goto('/gallery/browse')
+  await page.goto('/gallery')
   await expect(page.getByRole('heading', { name: '公共图库' })).toBeVisible()
   await expect(page.locator('[data-test="picture-card"]').first()).toBeVisible()
   await expectNoHorizontalOverflow(page)
@@ -60,7 +60,7 @@ test('keyboard navigation reaches a gallery card with a visible focus ring', asy
   page,
   browserName
 }) => {
-  await page.goto('/gallery/browse')
+  await page.goto('/gallery')
   const card = page.locator('.picture-card__link').first()
   await expect(card).toBeVisible()
 

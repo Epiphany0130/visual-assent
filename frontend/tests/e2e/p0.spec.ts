@@ -8,7 +8,6 @@ test('guest can browse, log in and create a space', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('link', { name: /进入素材库/ }).first().click()
   await expect(page).toHaveURL(/\/gallery$/)
-  await page.getByRole('link', { name: '浏览图库' }).click()
   await expect(page.getByRole('heading', { name: '公共图库' })).toBeVisible()
 
   const firstCard = page.getByRole('link', { name: /黄昏天台/ }).first()
@@ -91,7 +90,7 @@ test('banned account stays on login and cannot enter spaces', async ({ page }) =
  * 因此这里断言保存位置仍然生效（非 0），而不是精确等于离开时的值。
  */
 test('opens a new route at the top and restores the gallery scroll on back', async ({ page }) => {
-  await page.goto('/gallery/browse')
+  await page.goto('/gallery')
   await expect(page.getByRole('link', { name: /黄昏天台/ }).first()).toBeVisible()
 
   await page.evaluate(() => window.scrollTo(0, 120))
@@ -104,6 +103,6 @@ test('opens a new route at the top and restores the gallery scroll on back', asy
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
 
   await page.goBack()
-  await expect(page).toHaveURL(/\/gallery\/browse$/)
+  await expect(page).toHaveURL(/\/gallery$/)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
 })
