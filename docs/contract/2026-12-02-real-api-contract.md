@@ -154,7 +154,7 @@
 
 | 缺口 | 原因/处理 |
 | --- | --- |
-| 文件/URL 上传、批量抓取、AI 结果入库不可用 | 本机 COS SecretId 返回 `InvalidAccessKeyId`，属外部凭证配置；前端展示明确错误，Mock 模式可演示 |
+| ~~文件/URL 上传、批量抓取、AI 结果入库不可用~~ | 2026-12-03 已配置有效 COS 凭证并实测通过 |
 | AI 无取消、无服务端历史 | 后端未提供；前端按设计只存 localStorage |
 | 批量上传无逐项进度 | 后端一次请求返回数组；前端按单文件并发调用 |
 | 无普通用户个人流转历史列表 | 后端未提供；前端只保存最近一次流转 ID 并回查 |
@@ -227,3 +227,12 @@
 | 协作断线重连 | 真实后端进程重启后：房间显示断开 → 后端恢复 → 点击“重新连接”成功；另一客户端继续显示“Demo 用户 正在编辑”，锁身份未丢失 |
 
 验证：前端 315 个单测、`vue-tsc -b`、`vite build`、全量 Playwright 39 passed / 5 个按设计跳过。
+
+
+## 16. 2026-12-03 COS 凭证补齐
+
+- 更新生产后端 `cos.client.secretId` / `cos.client.secretKey`，重启 `visual-assets.service`
+- 实测文件上传：返回 `PictureVO`，COS 原图 `200`，缩略图、标签、主色、AI 分析均写入
+- 实测批量上传：2 个文件带 `spaceId` / `projectName` 成功入库
+- 实测 AI 生图：任务 `status=2`，`imageUrl` 在 COS，`pictureId` 已生成
+- 验证数据已清理，公共图库恢复为 120 张

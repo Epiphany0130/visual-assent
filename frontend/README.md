@@ -102,7 +102,7 @@ pnpm dev --mode real
 
 | 缺口 | 前端处理 |
 | --- | --- |
-| 本机 COS 凭证 `InvalidAccessKeyId`（外部配置） | 文件/URL 上传、批量抓取、AI 结果入库会返回“对象存储访问被拒绝，请检查 COS 凭证配置”；Mock 模式可完整演示上传 |
+| ~~本机 COS 凭证 `InvalidAccessKeyId`~~ | 已配置有效 COS 凭证，文件/批量上传与 AI 结果入库均实测通过 |
 | `POST /space/update` 仅管理员 | owner 编辑名称/描述走 `/space/edit`；后台额度调整仍走 `/space/update` |
 | AI 无取消接口、无服务端历史 | 不提供取消；历史只存 localStorage |
 | AI 文生图结果入库依赖 COS | 上传失败时任务以 `status=3` 返回失败原因，前端展示重试 |
