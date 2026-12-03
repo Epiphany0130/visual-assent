@@ -956,3 +956,96 @@ describe('mock search endpoints', () => {
     expect(body.data[0]).toMatch(/^#[0-9A-F]{6}$/)
   })
 })
+
+describe('mock picture edit api', () => {
+  let basePictures: PictureVO[]
+
+  beforeEach(() => {
+    basePictures = mockPictures.map((picture) => ({
+      ...picture,
+      tags: picture.tags ? [...picture.tags] : undefined
+    }))
+  })
+
+  afterEach(() => {
+    mockPictures.splice(0, mockPictures.length, ...basePictures)
+  })
+
+  async function login(account: string): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: account, userPassword: '12345678' })
+    })
+  }
+
+  async function post(
+    path: string,
+    body: unknown
+  ): Promise<{ code: number; message: string; data: unknown }> {
+    const res = await fetch(`http://localhost${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  function spacePicture(): PictureVO {
+    const picture = mockPictures.find((item) => item.spaceId === 's01')
+    expect(picture).toBeTruthy()
+    return picture!
+  }
+
+  it('updates name, introduction, category and tags for a permitted user', async () => {
+    await login('demo')
+    const target = spacePicture()
+
+    const body = await post('/api/picture/edit', {
+      id: target.id,
+      name: '  雨后街角  ',
+      introduction: '新的简介',
+      category: '海报',
+      tags: [' 暖橙 ', '夜景']
+    })
+
+    expect(body.code).toBe(0)
+    const updated = mockPictures.find((picture) => picture.id === target.id)
+    expect(updated).toMatchObject({
+      name: '雨后街角',
+      introduction: '新的简介',
+      category: '海报',
+      tags: ['暖橙', '夜景']
+    })
+    expect(updated?.editTime).toBeTruthy()
+  })
+
+  it('rejects an empty picture name', async () => {
+    await login('demo')
+    const target = spacePicture()
+
+    const body = await post('/api/picture/edit', { id: target.id, name: '   ' })
+
+    expect(body.code).toBe(40000)
+    expect(body.message).toContain('图片名称不能为空')
+    expect(mockPictures.find((picture) => picture.id === target.id)?.name).toBe(target.name)
+  })
+
+  it('forbids a user without picture:edit permission', async () => {
+    await login('team')
+    const target = spacePicture()
+
+    const body = await post('/api/picture/edit', { id: target.id, name: '越权改名' })
+
+    expect(body.code).toBe(40100)
+    expect(mockPictures.find((picture) => picture.id === target.id)?.name).toBe(target.name)
+  })
+
+  it('requires login', async () => {
+    const target = spacePicture()
+
+    const body = await post('/api/picture/edit', { id: target.id, name: '匿名改名' })
+
+    expect(body.code).toBe(40100)
+  })
+})

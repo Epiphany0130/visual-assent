@@ -4,6 +4,7 @@ import type {
   Page,
   PictureAdminUpdateRequest,
   PictureBatchFetchRequest,
+  PictureEditRequest,
   PictureQueryRequest,
   PictureReviewRequest,
   PictureVO,
@@ -294,6 +295,33 @@ export const pictureHandlers = [
     if (body.introduction !== undefined) picture.introduction = body.introduction
     if (body.category !== undefined) picture.category = body.category
     if (body.tags !== undefined) picture.tags = [...body.tags]
+    picture.editTime = new Date().toISOString()
+    picture.updateTime = picture.editTime
+    return ok(true)
+  }),
+
+  http.post('*/api/picture/edit', async ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const body = (await request.json()) as PictureEditRequest
+    if (!body.id) return fail(40000, 'id 不能为空')
+    const picture = mockPictures.find((item) => item.id === body.id)
+    if (!picture) return fail(40400, '图片不存在')
+    const permissions = resolvePicturePermissions(picture, session, findSpace(picture.spaceId))
+    if (!permissions.includes('picture:edit')) return fail(40100, '无权限')
+
+    if (body.name !== undefined) {
+      const name = body.name.trim()
+      if (!name) return fail(40000, '图片名称不能为空')
+      picture.name = name
+    }
+    if (body.introduction !== undefined) picture.introduction = body.introduction.trim()
+    if (body.category !== undefined) picture.category = body.category.trim()
+    if (body.tags !== undefined) {
+      picture.tags = [...new Set(body.tags.map((tag) => tag.trim()).filter(Boolean))]
+    }
+    // 与真实后端一致：非管理员编辑后重新进入待审核。
+    if (session.userRole !== 'admin') picture.reviewStatus = 0
     picture.editTime = new Date().toISOString()
     picture.updateTime = picture.editTime
     return ok(true)

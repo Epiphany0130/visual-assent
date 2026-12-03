@@ -6,8 +6,10 @@ import type {
   PictureAdminUpdateRequest,
   PictureBatchFetchRequest,
   PictureBatchUploadRequest,
+  PictureEditRequest,
   PictureQueryRequest,
   PictureReviewRequest,
+  PictureUploadFileRequest,
   PictureUploadUrlRequest,
   PictureVO,
   TagCategory
@@ -53,6 +55,11 @@ export const pictureApi = {
     return request<boolean>({ url: '/picture/update', method: 'post', data: payload })
   },
 
+  /** 有 `picture:edit` 权限的用户修改名称、简介、分类与标签。 */
+  edit(payload: PictureEditRequest): Promise<boolean> {
+    return request<boolean>({ url: '/picture/edit', method: 'post', data: payload })
+  },
+
   /** 管理员审核：`reviewStatus` 1 通过、2 拒绝。 */
   review(payload: PictureReviewRequest): Promise<boolean> {
     return request<boolean>({ url: '/picture/review', method: 'post', data: payload })
@@ -72,6 +79,20 @@ export const pictureApi = {
       url: '/picture/upload/url',
       method: 'post',
       data: payload
+    })
+    return normalizePicture(picture)
+  },
+
+  /** 上传单个本地文件，可在入库时携带默认名称。 */
+  async upload(file: File, payload: PictureUploadFileRequest): Promise<PictureVO> {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('spaceId', payload.spaceId)
+    if (payload.picName) form.append('picName', payload.picName)
+    const picture = await request<PictureVO>({
+      url: '/picture/upload',
+      method: 'post',
+      data: form
     })
     return normalizePicture(picture)
   },

@@ -157,6 +157,21 @@ export interface PictureAdminUpdateRequest {
   tags?: string[]
 }
 
+/** 有编辑权限的用户修改图片基础信息。 */
+export interface PictureEditRequest {
+  id: string
+  name?: string
+  introduction?: string
+  category?: string
+  tags?: string[]
+}
+
+/** 本地文件上传字段；文件本身走 multipart `file`。 */
+export interface PictureUploadFileRequest {
+  spaceId: string
+  picName?: string
+}
+
 /** 审核状态：1 通过、2 拒绝。 */
 export type PictureReviewStatus = 1 | 2
 
