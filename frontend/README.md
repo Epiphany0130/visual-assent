@@ -16,7 +16,7 @@ pnpm dev
 
 ## Mock 与真接口切换
 
-环境变量在 `frontend/.env.development` / `.env.production` 中：
+环境变量在 `frontend/.env.development` / `.env.production` / `.env.real` 中：
 
 | 变量 | 作用 |
 | --- | --- |
@@ -38,6 +38,8 @@ mock 账号（密码均为 `12345678`）：
 | `admin` | 管理员 | 可进入后台用户中心 `/admin/users` |
 | `banned` | 封禁用户 | 验证封禁态：登录页显示封禁提示且不跳转，账户菜单只提供登出，无法进入 `/spaces` |
 
+P1 验收可使用 `demo` 登录后进入「Demo 私人空间」：上传、成员邀请、分析三个 tab 均可用；邀请时搜索 `team`。AI 页 `/ai` 登录后直接访问，生成结果写入公共图库。
+
 ## 验证
 
 ```bash
@@ -47,7 +49,9 @@ pnpm build       # vue-tsc + vite build
 pnpm test:e2e    # Playwright
 ```
 
-E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。Playwright 覆盖 P0 主路径（首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间 → 空间详情）、个人空间图片入口、admin 用户中心编辑，以及 390px 无横向滚动、reduced-motion 静态章节和键盘焦点可见性。
+E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。Playwright 覆盖 P0 主路径（首页 → 图库 → 详情 → 登录 → 我的空间 → 创建空间 → 空间详情）、个人空间图片入口、admin 用户中心编辑，以及 390px 无横向滚动、reduced-motion 静态章节和键盘焦点可见性。P1 验收脚本为 `tests/e2e/p1.spec.ts`，运行 `pnpm test:e2e tests/e2e/p1.spec.ts --project=desktop`。
+
+如果默认 Playwright 缓存不可写、装不上 Chromium，`playwright.config.ts` 会让 desktop 项目自动回退到系统 Google Chrome；mobile/WebKit 仍使用 Playwright 浏览器。P1 脚本会跳过 mobile 项目，仅在 desktop 运行。
 
 ## P0 范围
 
@@ -62,15 +66,53 @@ E2E 首次运行前执行 `pnpm test:e2e:install` 安装 Chromium 与 WebKit。P
 
 ## Bundle / Arco
 
-P0 保留 Arco 全量 CSS（`@arco-design/web-vue/dist/arco.css`），构建产物中约 **399 KB raw / 50 KB gzip**，是当前首屏最大的单一样式文件。P1 计划改用按需引入（`unplugin-vue-components` + `ArcoResolver`），只打包实际使用组件的样式，移除全量引入。P0 不做组件/样式删减。
+当前保留 Arco 全量 CSS（`@arco-design/web-vue/dist/arco.css`），构建产物中约 **399 KB raw / 50 KB gzip**，是首屏最大的单一样式文件。后续计划改用按需引入（`unplugin-vue-components` + `ArcoResolver`），只打包实际使用组件的样式。P0/P1 不做组件/样式删减。
 
-## P1 / P2 后续
+## P1 范围
 
-- P1：空间上传、成员管理、空间分析、AI 生成；Arco CSS 按需引入。
-- P2：管理后台其余页面（空间/图片/流转/日志/分析）、图片流转审批、协作房间。
+| 路由 | 功能 |
+| --- | --- |
+| `/spaces` | 我创建的 / 我加入的空间、创建、编辑、删除 |
+| `/spaces/:id` | 空间详情四个 tab（按权限显隐）：图片、上传、成员、分析 |
+| `/ai` | Prompt 生图：≤500 字、优化描述、尺寸预设、3 秒轮询、本地历史、结果自动入公共图库 |
+
+- 上传：本地文件/批量/URL/拖拽，并发 3、逐项状态、单文件 10 MB、`projectName` 命名、额度提示，完成后刷新图片与用量。
+- 成员：按账号搜索、邀请、角色（viewer/editor/admin）、移除，最后一位管理员保护。
+- 分析：用量、分类、标签、大小、上传行为五类图表，支持 day/week/month 切换与空态。
+- 编辑/删除仅 owner/admin 可见；删除空间会级联删除空间内图片。
+
+## P2 后续
+
+- 管理后台其余页面（空间/图片/流转/日志/分析）、图片流转审批、协作房间。
+- Arco CSS 按需引入（当前仍为全量引入）。
+
+## 真接口契约状态
+
+2026-12-02 已完成一次真接口契约对照（详见 [`docs/contract/2026-12-02-real-api-contract.md`](../docs/contract/2026-12-02-real-api-contract.md)）：认证、用户、图片、空间、成员、流转、日志、分析、协作 WebSocket 均已在真实后端（`localhost:8123` / 临时 `8124`）逐项请求验证。前端对分页 `{ records, total, size, current, pages }`、字符串化 Long/计数、空间额度、分析计数与流转嵌套对象做了统一归一化。
+
+真接口模式启动（`.env.development` 默认仍为 Mock，便于无后端演示；`.env.real` 固定 `VITE_USE_MOCK=false`）：
+
+```bash
+pnpm dev --mode real
+```
 
 ## 已知后端缺口
 
-- 成员搜索接口 `GET /user/search?account=` 尚未实现，P1 成员邀请需要后端补齐。
-- `backend/API.md` 的权限键仍写作大写 `PICTURE_VIEW` 等；前端以后端实际的小写冒号式键（如 `picture:view`、`picture:edit`）为准，文档待修正。
-- 真实后端目前不可达（`localhost:8123`），P0 验收与 E2E 均在 mock 模式运行；后端恢复后需执行一次真接口契约对照，包括分页响应 `{ current, size, total, records }` 与字符串化 Long/计数的归一化。
+| 缺口 | 前端处理 |
+| --- | --- |
+| 本机 COS 凭证 `InvalidAccessKeyId`（外部配置） | 文件/URL 上传、批量抓取、AI 结果入库会返回“对象存储访问被拒绝，请检查 COS 凭证配置”；Mock 模式可完整演示上传 |
+| `POST /space/update` 仅管理员 | owner 编辑名称/描述走 `/space/edit`；后台额度调整仍走 `/space/update` |
+| AI 无取消接口、无服务端历史 | 不提供取消；历史只存 localStorage |
+| AI 文生图结果入库依赖 COS | 上传失败时任务以 `status=3` 返回失败原因，前端展示重试 |
+| 批量上传无逐项进度百分比 | 前端按单文件调用 `/picture/upload/batch/files`，自行实现并发与逐项成功/失败状态 |
+| 无普通用户个人流转历史接口 | 用户侧只在本地记住最近一次流转记录 ID 并查询单条状态，不提供历史列表 |
+
+真接口下已修复并验证的差异：
+
+- `GET /user/search?account=` 已由后端提供（登录后模糊搜索，最多 10 条）。
+- 管理端图片列表 `/picture/list/page` 已改为返回 `Page<PictureVO>`，不再强制 `reviewStatus=已通过`，待审/拒绝/空间图片筛选可用。
+- 权限键统一为小写冒号式：`picture:view`、`picture:upload`、`picture:edit`、`picture:delete`、`picture:transfer`、`spaceUser:manage`。
+- 空间组合权限注解修复为显式拦截器校验：viewer 不能删除/编辑图片或查看成员，editor 可以上传/编辑/删除空间图片但不能流转。
+- 流转审批与执行同事务，执行失败时保持待审核；批量上传全失败返回业务错误而不是空数组。
+- WebSocket 的 `user.createTime` 改为 ISO-8601，未知消息类型返回 `ERROR` 而不是断连；握手失败不再无限重连。
+- 颜色搜索非法值返回 `40000`；未知路由返回统一信封 `40400`；重复创建用户返回 `40000`。

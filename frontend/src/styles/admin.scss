@@ -1,0 +1,217 @@
+// 管理后台共享版式：六个板块（用户/图片/空间/流转/日志/分析）复用同一套 token 类。
+// 页面各自保留业务样式，这里只提供标题、筛选、按钮、表格、状态与分页的骨架。
+
+.admin-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 1240px;
+}
+
+.admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.admin-title {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4vw, 48px);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--bone);
+}
+
+.admin-lead {
+  max-width: 62ch;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--haze);
+}
+
+.admin-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: flex-end;
+  padding: 16px 18px;
+  background: var(--charcoal);
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-card);
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dusk);
+}
+
+.admin-field input,
+.admin-field select {
+  padding: 9px 10px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--bone);
+  background: var(--night);
+  border: 1px solid var(--ash);
+  border-radius: 6px;
+}
+
+.admin-field input:focus-visible,
+.admin-field select:focus-visible {
+  border-color: var(--volt);
+  outline: none;
+}
+
+.admin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bone);
+  background: transparent;
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-pill);
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.admin-btn:hover:not(:disabled) {
+  color: var(--volt);
+  border-color: var(--haze);
+}
+
+.admin-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.admin-btn--primary {
+  color: var(--night);
+  background: var(--volt);
+  border-color: var(--volt);
+}
+
+.admin-btn--primary:hover:not(:disabled) {
+  color: var(--night);
+  background: var(--bone);
+  border-color: var(--bone);
+}
+
+.admin-btn--danger {
+  color: var(--ember);
+  border-color: color-mix(in srgb, var(--ember) 55%, transparent);
+}
+
+.admin-btn--danger:hover:not(:disabled) {
+  color: var(--night);
+  background: var(--ember);
+  border-color: var(--ember);
+}
+
+.admin-table {
+  width: 100%;
+  font-size: 14px;
+  border-collapse: collapse;
+}
+
+.admin-table th {
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--dusk);
+  border-bottom: 1px solid var(--ash);
+}
+
+.admin-table td {
+  padding: 12px 14px;
+  line-height: 1.5;
+  color: var(--bone);
+  vertical-align: middle;
+  border-bottom: 1px solid color-mix(in srgb, var(--ash) 60%, transparent);
+}
+
+.admin-table tbody tr:hover {
+  background: color-mix(in srgb, var(--ash) 45%, transparent);
+}
+
+.admin-success {
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--volt);
+  background: color-mix(in srgb, var(--volt) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--volt) 35%, transparent);
+  border-radius: 8px;
+}
+
+.admin-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--haze);
+}
+
+.admin-pager button {
+  padding: 7px 14px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bone);
+  background: transparent;
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-pill);
+}
+
+.admin-pager button:hover:not(:disabled) {
+  color: var(--volt);
+  border-color: var(--haze);
+}
+
+.admin-pager button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (max-width: 760px) {
+  .admin-page {
+    gap: 18px;
+  }
+
+  .admin-field {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .admin-pager {
+    justify-content: flex-start;
+  }
+}

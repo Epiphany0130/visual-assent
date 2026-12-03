@@ -4,13 +4,23 @@ import { RouterLink, useRoute } from 'vue-router'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
+import { spaceApi } from '@/api/spaces'
+import { transferApi } from '@/api/transfers'
 import type { LogAddRequest, PictureVO } from '@/api/types'
 import AppCover from '@/components/base/AppCover.vue'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import PictureMeta from '@/components/business/PictureMeta.vue'
+import TransferDialog from '@/components/business/TransferDialog.vue'
 import { downloadPicture, sharePicture } from '@/utils/download'
+import {
+  clearTransferRecord,
+  readTransferRecord,
+  saveTransferRecord,
+  transferExecutionText,
+  transferStatusText
+} from '@/utils/transferStatus'
 
 type ActionKind = 'download' | 'share'
 
@@ -23,6 +33,11 @@ const notFound = ref(false)
 const actionPending = ref<ActionKind | null>(null)
 const actionMessage = ref('')
 const imageKey = ref(0)
+const transferOpen = ref(false)
+const transferRecordId = ref<string | null>(null)
+const transferReviewStatus = ref<number | null>(null)
+const transferExecutionStatus = ref<number | null>(null)
+const spaceType = ref<number | undefined>(undefined)
 
 let requestId = 0
 
@@ -39,6 +54,16 @@ const actionPermissions = computed(() => {
 })
 
 defineExpose({ actionPermissions })
+
+/**
+ * 协作入口：需要编辑权限；公共图片直接允许，空间图片只允许团队空间（spaceType = 1），
+ * 私有空间即使本人可编辑也不提供实时协作。
+ */
+const canCollaborate = computed(() => {
+  if (!picture.value || !actionPermissions.value.canEdit) return false
+  if (!picture.value.spaceId) return true
+  return spaceType.value === 1
+})
 
 const downloadName = computed(() => {
   const detail = picture.value
@@ -76,6 +101,19 @@ function sendLog(request: (payload: LogAddRequest) => Promise<boolean>, payload:
   void request(payload).catch(() => {})
 }
 
+/** 空间图片需要知道空间类型：只有团队空间（spaceType = 1）才显示协作入口。 */
+async function loadSpaceType(spaceId: string, current: number): Promise<void> {
+  try {
+    const detail = await spaceApi.getVO(spaceId)
+    if (current !== requestId) return
+    spaceType.value = detail.spaceType
+  } catch {
+    if (current !== requestId) return
+    // 空间不可读时保守地隐藏协作入口，不影响详情页其他能力。
+    spaceType.value = undefined
+  }
+}
+
 async function load(): Promise<void> {
   const current = ++requestId
   const rawId = route.params.id
@@ -85,12 +123,17 @@ async function load(): Promise<void> {
   error.value = null
   notFound.value = false
   actionMessage.value = ''
+  transferOpen.value = false
+  resetTransferStatus()
+  spaceType.value = undefined
   picture.value = null
 
   try {
     const detail = await pictureApi.getVO(id)
     if (current !== requestId) return
     picture.value = detail
+    if (detail.spaceId) loadSpaceType(detail.spaceId, current)
+    await loadTransferStatus(detail.id, current)
   } catch (cause) {
     if (current !== requestId) return
     if (cause instanceof ApiError && (cause.code === 40400 || cause.status === 404)) {
@@ -106,6 +149,44 @@ async function load(): Promise<void> {
 
 function retry(): void {
   void load()
+}
+
+function resetTransferStatus(): void {
+  transferRecordId.value = null
+  transferReviewStatus.value = null
+  transferExecutionStatus.value = null
+}
+
+/** 本地记录只存 ID；挂载时回查最新审核状态，记录已被清理时同步清除。 */
+async function loadTransferStatus(pictureId: string, current: number): Promise<void> {
+  const storedId = readTransferRecord(pictureId)
+  if (!storedId) return
+  transferRecordId.value = storedId
+  transferReviewStatus.value = 0
+  transferExecutionStatus.value = 0
+  try {
+    const record = await transferApi.getVO(storedId)
+    if (current !== requestId) return
+    transferRecordId.value = record.id
+    transferReviewStatus.value = record.reviewStatus
+    transferExecutionStatus.value = record.status
+  } catch (cause) {
+    if (current !== requestId) return
+    if (cause instanceof ApiError && (cause.code === 40400 || cause.status === 404)) {
+      clearTransferRecord(pictureId)
+      resetTransferStatus()
+    }
+  }
+}
+
+function handleTransferSubmitted(transferId: string): void {
+  const detail = picture.value
+  if (!detail) return
+  saveTransferRecord(detail.id, transferId)
+  transferRecordId.value = transferId
+  transferReviewStatus.value = 0
+  transferExecutionStatus.value = 0
+  transferOpen.value = false
 }
 
 function retryImage(): void {
@@ -293,6 +374,24 @@ watch(
           >
             {{ actionPending === 'share' ? '准备分享…' : '分享' }}
           </button>
+          <button
+            v-if="actionPermissions.canTransfer"
+            type="button"
+            class="detail__action"
+            data-test="action-transfer"
+            :disabled="actionPending !== null"
+            @click="transferOpen = true"
+          >
+            发起流转
+          </button>
+          <RouterLink
+            v-if="canCollaborate"
+            class="detail__action"
+            data-test="action-collab"
+            :to="{ name: 'collab-room', params: { id: picture.id } }"
+          >
+            协作预览
+          </RouterLink>
         </div>
 
         <p
@@ -304,9 +403,28 @@ watch(
           {{ actionMessage }}
         </p>
 
+        <p
+          v-if="transferRecordId"
+          class="detail__status detail__status--transfer"
+          role="status"
+          data-test="transfer-status"
+        >
+          流转状态：{{ transferStatusText(transferReviewStatus ?? 0) }} ·
+          {{ transferExecutionText(transferExecutionStatus ?? 0) }} ·
+          记录 ID：{{ transferRecordId }}
+        </p>
+
         <PictureMeta :picture="picture" />
       </div>
     </article>
+
+    <TransferDialog
+      v-if="picture"
+      :open="transferOpen"
+      :picture="picture"
+      @close="transferOpen = false"
+      @submitted="handleTransferSubmitted"
+    />
   </div>
 </template>
 
@@ -473,6 +591,10 @@ watch(
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dusk);
+}
+
+.detail__status.detail__status--transfer {
+  color: var(--volt);
 }
 
 .detail__state {

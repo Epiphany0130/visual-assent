@@ -89,6 +89,10 @@ public class SpaceUserAuthManager {
                     return new ArrayList<>();
                 }
             case TEAM:
+                // 系统管理员拥有全部空间权限。
+                if (userService.isAdmin(loginUser)) {
+                    return ADMIN_PERMISSIONS;
+                }
                 // 团队空间，查询 SpaceUser 并获取角色和权限
                 SpaceUser spaceUser = spaceUserService.lambdaQuery()
                         .eq(SpaceUser::getSpaceId, space.getId())

@@ -1,6 +1,7 @@
 package com.guyuqi.backend.manager.auth.annotation;
 
 import cn.dev33.satoken.interceptor.SaInterceptor;
+import com.guyuqi.backend.manager.auth.SpacePermissionInterceptor;
 import cn.dev33.satoken.strategy.SaAnnotationStrategy;
 import jakarta.annotation.PostConstruct;
 import org.springframework.context.annotation.Configuration;
@@ -16,6 +17,8 @@ public class SaTokenConfigure implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         // 注册 Sa-Token 拦截器，打开注解式鉴权功能
         registry.addInterceptor(new SaInterceptor()).addPathPatterns("/**");
+        // 兜底：组合注解在部分版本下不会被 SaInterceptor 识别。
+        registry.addInterceptor(new SpacePermissionInterceptor()).addPathPatterns("/**");
     }
 
     @PostConstruct

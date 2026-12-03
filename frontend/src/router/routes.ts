@@ -40,6 +40,13 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           meta: { requiresAuth: !isMock, title: '图片详情' }
         },
         {
+          // 协作房间只做实时预览，始终要求登录；空间/权限在页面进入前校验。
+          path: 'p/:id/room',
+          name: 'collab-room',
+          component: () => import('@/views/workspace/CollabRoomView.vue'),
+          meta: { requiresAuth: true, title: '协作房间' }
+        },
+        {
           path: 'login',
           name: 'login',
           component: () => import('@/views/public/LoginView.vue'),
@@ -72,7 +79,19 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
       ]
     },
     {
-      // P2 管理后台目前只开放用户中心；其余入口在侧边栏标记为 P2。
+      path: '/ai',
+      component: () => import('@/layouts/WorkspaceLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'ai',
+          component: () => import('@/views/workspace/AiGenerateView.vue'),
+          meta: { requiresAuth: true, title: 'AI 生图' }
+        }
+      ]
+    },
+    {
+      // 管理后台六个板块共享 AdminLayout；每个页面都按需加载，避免拖大首屏。
       path: '/admin',
       name: 'admin',
       component: () => import('@/layouts/AdminLayout.vue'),
@@ -84,6 +103,36 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           name: 'admin-users',
           component: () => import('@/views/admin/AdminUsersView.vue'),
           meta: { requiresAdmin: true, title: '用户管理' }
+        },
+        {
+          path: 'pictures',
+          name: 'admin-pictures',
+          component: () => import('@/views/admin/AdminPicturesView.vue'),
+          meta: { requiresAdmin: true, title: '图片管理' }
+        },
+        {
+          path: 'spaces',
+          name: 'admin-spaces',
+          component: () => import('@/views/admin/AdminSpacesView.vue'),
+          meta: { requiresAdmin: true, title: '空间管理' }
+        },
+        {
+          path: 'transfers',
+          name: 'admin-transfers',
+          component: () => import('@/views/admin/AdminTransfersView.vue'),
+          meta: { requiresAdmin: true, title: '流转审批' }
+        },
+        {
+          path: 'logs',
+          name: 'admin-logs',
+          component: () => import('@/views/admin/AdminLogsView.vue'),
+          meta: { requiresAdmin: true, title: '操作日志' }
+        },
+        {
+          path: 'analyze',
+          name: 'admin-analyze',
+          component: () => import('@/views/admin/AdminAnalyzeView.vue'),
+          meta: { requiresAdmin: true, title: '全站分析' }
         }
       ]
     },

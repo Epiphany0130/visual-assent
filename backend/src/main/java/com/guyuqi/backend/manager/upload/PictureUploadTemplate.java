@@ -17,6 +17,7 @@ import com.guyuqi.backend.exception.ThrowUtils;
 import com.guyuqi.backend.manager.CosManager;
 import com.guyuqi.backend.model.dto.file.UploadPictureResult;
 import com.guyuqi.backend.service.AiService;
+import com.qcloud.cos.exception.CosServiceException;
 import com.qcloud.cos.model.PutObjectResult;
 import com.qcloud.cos.model.ciModel.persistence.CIObject;
 import com.qcloud.cos.model.ciModel.persistence.ImageInfo;
@@ -120,6 +121,14 @@ public abstract class PictureUploadTemplate {
             return buildResult(imageInfo, originFilename, file, uploadPath);
         } catch (Exception e) {
             log.error("图片上传到对象存储失败", e);
+            if (e instanceof CosServiceException cosServiceException) {
+                // 凭证失效/权限不足时给出可操作的提示，避免前端只看到“上传失败”。
+                int statusCode = cosServiceException.getStatusCode();
+                if (statusCode == 401 || statusCode == 403) {
+                    throw new BusinessException(ErrorCode.SYSTEM_ERROR,
+                            "对象存储访问被拒绝，请检查 COS 凭证配置");
+                }
+            }
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "上传失败");
         } finally {
             this.deleteTempFile(file);

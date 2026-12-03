@@ -18,6 +18,11 @@ public interface UserConstant {
      * 管理员角色
      */
     String ADMIN_ROLE = "admin";
+
+    /**
+     * 封禁角色
+     */
+    String BAN_ROLE = "ban";
     
     // endregion
 }

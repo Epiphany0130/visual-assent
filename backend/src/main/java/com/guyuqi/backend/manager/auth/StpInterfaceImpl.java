@@ -18,6 +18,7 @@ import com.guyuqi.backend.model.entity.SpaceUser;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.enums.SpaceRoleEnum;
 import com.guyuqi.backend.model.enums.SpaceTypeEnum;
+import com.guyuqi.backend.model.enums.UserRoleEnum;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.service.SpaceService;
 import com.guyuqi.backend.service.SpaceUserService;
@@ -78,6 +79,8 @@ public class StpInterfaceImpl implements StpInterface {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "用户未登录");
         }
         Long userId = loginUser.getId();
+        // 回查数据库角色：用户被封禁后，已签发的空间会话也应立即失效
+        assertUserNotBanned(userId);
         // 优先从上下文中获取 SpaceUser 对象
         SpaceUser spaceUser = authContext.getSpaceUser();
         if (spaceUser != null) {
@@ -142,6 +145,10 @@ public class StpInterfaceImpl implements StpInterface {
                 return new ArrayList<>();
             }
         } else {
+            // 团队空间：系统管理员拥有全部空间权限，与私有空间保持一致。
+            if (userService.isAdmin(loginUser)) {
+                return ADMIN_PERMISSIONS;
+            }
             // 团队空间，查询 SpaceUser 并获取角色和权限
             spaceUser = spaceUserService.lambdaQuery()
                     .eq(SpaceUser::getSpaceId, spaceId)
@@ -151,6 +158,16 @@ public class StpInterfaceImpl implements StpInterface {
                 return new ArrayList<>();
             }
             return spaceUserAuthManager.getPermissionsByRole(spaceUser.getSpaceRole());
+        }
+    }
+
+    /**
+     * 封禁账号不允许通过空间权限校验。
+     */
+    void assertUserNotBanned(Long userId) {
+        User user = userService.getById(userId);
+        if (user != null && UserRoleEnum.BAN.getValue().equals(user.getUserRole())) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "账号已封禁，无法进入工作空间。请联系管理员。");
         }
     }
 

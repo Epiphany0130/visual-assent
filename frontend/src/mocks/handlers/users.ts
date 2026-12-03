@@ -61,6 +61,18 @@ export const userHandlers = [
     return ok(page)
   }),
 
+  http.get('*/api/user/search', ({ request }) => {
+    const session = getMockSession()
+    if (!session) return fail(40100, '未登录')
+    const account = new URL(request.url).searchParams.get('account')?.trim().toLowerCase()
+    if (!account) return ok([])
+    const matches = mockUsers
+      .filter((user) => user.userAccount.toLowerCase().includes(account))
+      .slice(0, 10)
+      .map((user) => toUserVO(user))
+    return ok(matches)
+  }),
+
   http.post('*/api/user/update', async ({ request }) => {
     const session = adminSession()
     if (!session) return fail(40100, '无权限')

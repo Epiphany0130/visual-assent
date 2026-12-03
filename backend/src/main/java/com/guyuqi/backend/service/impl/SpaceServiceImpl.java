@@ -117,8 +117,11 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space>
                             .eq(Space::getUserId, userId)
                             .eq(Space::getSpaceType, spaceAddRequest.getSpaceType())
                             .exists();
-                    // 如果已有空间，就不能创建
-                    ThrowUtils.throwIf(exists, ErrorCode.OPERATION_ERROR, "每个用户只能创建一个私有空间");
+                    // 如果已有同类型空间，就不能创建
+                    String spaceTypeLabel = SpaceTypeEnum.TEAM.getValue() == spaceAddRequest.getSpaceType()
+                            ? "团队" : "私有";
+                    ThrowUtils.throwIf(exists, ErrorCode.OPERATION_ERROR,
+                            "每个用户只能创建一个" + spaceTypeLabel + "空间");
                 }
                 // 创建空间
                 boolean result = this.save(space);

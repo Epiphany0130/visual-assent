@@ -126,6 +126,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
             logService.addLog(failLog);
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在或密码错误");
         }
+        // 封禁账号不允许登录，也不签发任何会话
+        ThrowUtils.throwIf(UserRoleEnum.BAN.getValue().equals(user.getUserRole()),
+                ErrorCode.FORBIDDEN_ERROR, "账号已封禁，无法进入工作空间。请联系管理员。");
         // 3. 记录用户的登录态
         request.getSession().setAttribute(USER_LOGIN_STATE, user);
         // 4. 记录用户登录态到 Sa-token，便于空间鉴权时使用，注意保证该用户信息与 SpringSession 中的信息过期时间一致
@@ -187,6 +190,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
         currentUser = this.getById(userId);
         if (currentUser == null) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
+        }
+        // 封禁后已有会话立即失效
+        if (UserRoleEnum.BAN.getValue().equals(currentUser.getUserRole())) {
+            request.getSession().invalidate();
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "账号已封禁，无法进入工作空间。请联系管理员。");
         }
         return currentUser;
     }

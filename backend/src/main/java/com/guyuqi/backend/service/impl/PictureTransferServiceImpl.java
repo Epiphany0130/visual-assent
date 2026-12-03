@@ -7,6 +7,8 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.ThrowUtils;
+import com.guyuqi.backend.manager.auth.SpaceUserAuthManager;
+import com.guyuqi.backend.manager.auth.model.SpaceUserPermissionConstant;
 import com.guyuqi.backend.mapper.PictureTransferMapper;
 import com.guyuqi.backend.model.dto.picture.PictureTransferQueryRequest;
 import com.guyuqi.backend.model.dto.picture.PictureTransferRequest;
@@ -28,6 +30,7 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Date;
@@ -58,6 +61,9 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
     @Resource
     private TransactionTemplate transactionTemplate;
 
+    @Resource
+    private SpaceUserAuthManager spaceUserAuthManager;
+
     /**
      * 发起图片流转
      */
@@ -78,8 +84,9 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
             // 图片在空间中，需要校验空间权限
             Space sourceSpace = spaceService.getById(sourceSpaceId);
             ThrowUtils.throwIf(sourceSpace == null, ErrorCode.NOT_FOUND_ERROR, "源空间不存在");
-            // 校验是否是空间创建者或管理员
-            if (!loginUser.getId().equals(sourceSpace.getUserId()) && !userService.isAdmin(loginUser)) {
+            // 与 @SaSpaceCheckPermission(PICTURE_TRANSFER) 保持一致：空间 admin 也可发起流转。
+            List<String> permissionList = spaceUserAuthManager.getPermissionList(sourceSpace, loginUser);
+            if (!permissionList.contains(SpaceUserPermissionConstant.PICTURE_TRANSFER)) {
                 throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "没有源空间的权限");
             }
         } else {
@@ -142,6 +149,7 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
      * 审核图片流转
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public boolean reviewTransfer(PictureTransferReviewRequest pictureTransferReviewRequest, User loginUser) {
         ThrowUtils.throwIf(pictureTransferReviewRequest == null, ErrorCode.PARAMS_ERROR);
         Long transferId = pictureTransferReviewRequest.getTransferId();

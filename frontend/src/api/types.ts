@@ -51,6 +51,24 @@ export interface LoginRequest {
   userPassword: string
 }
 
+/** 协作房间支持的预览动作，不落盘。 */
+export type EditAction = 'ZOOM_IN' | 'ZOOM_OUT' | 'ROTATE_LEFT' | 'ROTATE_RIGHT'
+
+/** 客户端发往 `/api/ws/picture/edit` 的消息。 */
+export interface CollabClientMessage {
+  type: 'ENTER_EDIT' | 'EXIT_EDIT' | 'EDIT_ACTION'
+  editAction?: EditAction
+}
+
+/** 协作服务端消息；`user` 用于确认编辑者和展示活动。 */
+export interface CollabServerMessage {
+  type: 'INFO' | 'ERROR' | 'ENTER_EDIT' | 'EXIT_EDIT' | 'EDIT_ACTION'
+  message?: string
+  editAction?: EditAction
+  user?: UserVO
+  pictureId?: string
+}
+
 export interface RegisterRequest {
   userAccount: string
   userPassword: string
@@ -123,6 +141,95 @@ export interface PictureQueryRequest extends PageQuery {
   spaceId?: string
 }
 
+/** URL 上传请求：`spaceId` 为字符串长整型 ID。 */
+export interface PictureUploadUrlRequest {
+  fileUrl: string
+  picName?: string
+  spaceId: string
+}
+
+/** 管理员修改图片基础信息。 */
+export interface PictureAdminUpdateRequest {
+  id: string
+  name?: string
+  introduction?: string
+  category?: string
+  tags?: string[]
+}
+
+/** 审核状态：1 通过、2 拒绝。 */
+export type PictureReviewStatus = 1 | 2
+
+/** 管理员审核；拒绝时 `reviewMessage` 必填。 */
+export interface PictureReviewRequest {
+  id: string
+  reviewStatus: PictureReviewStatus
+  reviewMessage?: string
+}
+
+/** 按关键词批量抓取图片；`count` 上限 20。 */
+export interface PictureBatchFetchRequest {
+  searchText: string
+  count: number
+  namePrefix?: string
+  spaceId?: string
+}
+
+/** 本地文件批量上传请求字段；文件本身走 multipart `files`。 */
+export interface PictureBatchUploadRequest {
+  spaceId: string
+  projectName?: string
+}
+
+/** 流转审核状态：0 待审核、1 已通过、2 已拒绝。 */
+export type TransferReviewStatus = 0 | 1 | 2
+
+/** 流转执行状态：0 未执行、1 已执行。 */
+export type TransferExecutionStatus = 0 | 1
+
+/** 图片流转申请详情。 */
+export interface PictureTransferVO {
+  id: string
+  pictureId: string
+  picture?: PictureVO
+  sourceSpaceId?: string
+  sourceSpace?: SpaceVO
+  targetSpaceId?: string
+  targetSpace?: SpaceVO
+  userId: string
+  user?: UserVO
+  transferType: string
+  reason?: string
+  reviewStatus: TransferReviewStatus
+  reviewMessage?: string
+  status: TransferExecutionStatus
+  createTime?: string
+}
+
+/** 发起流转；目标空间留空表示转入公共图库。 */
+export interface TransferAddRequest {
+  pictureId: string
+  targetSpaceId?: string
+  transferType?: string
+  reason?: string
+}
+
+/** 管理员审核流转；拒绝时 `reviewMessage` 必填。 */
+export interface TransferReviewRequest {
+  transferId: string
+  reviewStatus: 1 | 2
+  reviewMessage?: string
+}
+
+/** 流转分页查询。 */
+export interface TransferQueryRequest extends PageQuery {
+  pictureId?: string
+  sourceSpaceId?: string
+  targetSpaceId?: string
+  userId?: string
+  reviewStatus?: TransferReviewStatus
+}
+
 export interface TagCategory {
   tagList: string[]
   categoryList: string[]
@@ -159,6 +266,23 @@ export interface SpaceAddRequest {
   spaceType?: number
 }
 
+/** 修改空间：只允许改名称与描述。 */
+export interface SpaceUpdateRequest {
+  id: string
+  spaceName?: string
+  spaceDesc?: string
+}
+
+/** 管理员修改空间：可同时调整等级与额度。 */
+export interface SpaceAdminUpdateRequest {
+  id: string
+  spaceName?: string
+  spaceDesc?: string
+  spaceLevel?: number
+  maxSize?: number
+  maxCount?: number
+}
+
 export interface LevelInfo {
   value: number
   text: string
@@ -176,10 +300,134 @@ export interface SpaceUserVO {
   space?: SpaceVO
 }
 
+/** 添加空间成员：角色只能是 viewer / editor / admin。 */
+export interface SpaceUserAddRequest {
+  spaceId: string
+  userId: string
+  spaceRole: SpaceRole
+}
+
+/** 修改空间成员角色。 */
+export interface SpaceUserUpdateRequest {
+  id: string
+  spaceRole: SpaceRole
+}
+
 /** 分享 / 下载日志载荷。 */
 export interface LogAddRequest {
   targetType?: string
   targetId?: string
   targetName?: string
   spaceId?: string
+}
+
+/** 操作日志状态：0 失败、1 成功、2 待审批。 */
+export type LogStatus = 0 | 1 | 2
+
+/** 操作日志视图，`operationDetail` 为后端保存的 JSON 字符串。 */
+export interface LogVO {
+  id: string
+  userId?: string
+  userName?: string
+  operationType?: string
+  targetType?: string
+  targetId?: string
+  targetName?: string
+  ipAddress?: string
+  operationDetail?: string
+  status?: LogStatus
+  operationTime?: string
+}
+
+/** 操作日志分页查询。 */
+export interface LogQueryRequest extends PageQuery {
+  userId?: string
+  userName?: string
+  operationType?: string
+  targetType?: string
+  targetName?: string
+  spaceId?: string
+  status?: LogStatus
+  searchText?: string
+}
+
+/** 空间分析通用请求；`spaceId` 保持字符串长整型。 */
+export interface SpaceAnalysisRequest {
+  spaceId: string
+  queryPublic?: boolean
+  queryAll?: boolean
+}
+
+/** 上传行为时间维度。 */
+export type TimeDimension = 'day' | 'week' | 'month'
+
+/** 用户上传行为分析请求。 */
+export interface UserAnalysisRequest extends SpaceAnalysisRequest {
+  userId?: string
+  timeDimension?: TimeDimension
+}
+
+/** 空间使用状态。 */
+export interface UsageAnalysis {
+  usedSize: number
+  /** 全站分析没有固定上限，后端会返回 null。 */
+  maxSize?: number
+  sizeUsageRatio?: number
+  usedCount: number
+  maxCount?: number
+  countUsageRatio?: number
+}
+
+/** 图片分类分析。 */
+export interface CategoryAnalysis {
+  category: string
+  count: number
+  totalSize: number
+}
+
+/** 图片标签分析。 */
+export interface TagAnalysis {
+  tag: string
+  count: number
+}
+
+/** 图片大小分布分析。 */
+export interface SizeAnalysis {
+  sizeRange: string
+  count: number
+}
+
+/** 用户上传行为分析。 */
+export interface UserAnalysis {
+  period: string
+  count: number
+}
+
+/** AI 生图任务状态：0 待生成、1 生成中、2 成功、3 失败。 */
+export interface AiTaskStatus {
+  taskId: string
+  status: 0 | 1 | 2 | 3
+  imageUrl?: string
+  pictureId?: string
+  errorMsg?: string
+}
+
+/** AI 生图提交参数。 */
+export interface AiGenerateRequest {
+  prompt: string
+  width: number
+  height: number
+}
+
+/** 本地保存的 AI 生图历史记录。 */
+export interface AiHistoryItem {
+  taskId: string
+  prompt: string
+  width: number
+  height: number
+  status: 0 | 1 | 2 | 3
+  imageUrl?: string
+  pictureId?: string
+  errorMsg?: string
+  createTime: string
 }

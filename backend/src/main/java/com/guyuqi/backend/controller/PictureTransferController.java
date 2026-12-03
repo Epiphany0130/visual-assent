@@ -74,8 +74,10 @@ public class PictureTransferController {
      * @return 流转记录 VO
      */
     @GetMapping("/get/vo")
-    public BaseResponse<PictureTransferVO> getPictureTransferVOById(long id) {
+    public BaseResponse<PictureTransferVO> getPictureTransferVOById(long id, HttpServletRequest request) {
         ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
+        // 流转详情包含图片/空间/用户信息，至少要求登录，避免匿名枚举。
+        userService.getLoginUser(request);
         PictureTransfer pictureTransfer = pictureTransferService.getById(id);
         ThrowUtils.throwIf(pictureTransfer == null, ErrorCode.NOT_FOUND_ERROR);
         PictureTransferVO pictureTransferVO = pictureTransferService.getPictureTransferVO(pictureTransfer);

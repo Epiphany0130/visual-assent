@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { ApiError } from '@/api/client'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
@@ -56,7 +57,12 @@ async function submit(): Promise<void> {
     }
     await router.replace(redirectTarget() ?? { name: 'spaces' })
   } catch (error) {
-    formError.value = error instanceof Error ? error.message : '登录失败，请稍后重试'
+    // 真实后端封禁账号返回 40300，与 mock 的“登录成功但 userRole=ban”不同。
+    if (error instanceof ApiError && error.code === 40300) {
+      bannedMessage.value = error.message || '账号已封禁，无法进入工作空间。请联系管理员。'
+    } else {
+      formError.value = error instanceof Error ? error.message : '登录失败，请稍后重试'
+    }
   } finally {
     submitting.value = false
   }

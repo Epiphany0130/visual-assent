@@ -1,7 +1,24 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router'
+import { computed } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import AccountMenu from '@/components/business/AccountMenu.vue'
 import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
+
+const route = useRoute()
+
+const navItems = [
+  { name: 'admin-users', label: '用户管理', test: 'admin-nav-users' },
+  { name: 'admin-pictures', label: '图片管理', test: 'admin-nav-pictures' },
+  { name: 'admin-spaces', label: '空间管理', test: 'admin-nav-spaces' },
+  { name: 'admin-transfers', label: '流转审批', test: 'admin-nav-transfers' },
+  { name: 'admin-logs', label: '操作日志', test: 'admin-nav-logs' },
+  { name: 'admin-analyze', label: '全站分析', test: 'admin-nav-analyze' }
+] as const
+
+const breadcrumb = computed(() => {
+  const title = route.meta.title
+  return title && title !== '后台' ? `后台 / ${title}` : '后台'
+})
 </script>
 
 <template>
@@ -23,26 +40,14 @@ import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
         aria-label="管理后台导航"
       >
         <RouterLink
+          v-for="item in navItems"
+          :key="item.name"
           class="admin-sidebar__link"
-          :to="{ name: 'admin-users' }"
+          :data-test="item.test"
+          :to="{ name: item.name }"
         >
-          用户管理
+          {{ item.label }}
         </RouterLink>
-        <span class="admin-sidebar__link admin-sidebar__link--disabled">
-          空间管理 <em>P2</em>
-        </span>
-        <span class="admin-sidebar__link admin-sidebar__link--disabled">
-          图片管理 <em>P2</em>
-        </span>
-        <span class="admin-sidebar__link admin-sidebar__link--disabled">
-          流转审批 <em>P2</em>
-        </span>
-        <span class="admin-sidebar__link admin-sidebar__link--disabled">
-          操作日志 <em>P2</em>
-        </span>
-        <span class="admin-sidebar__link admin-sidebar__link--disabled">
-          全站分析 <em>P2</em>
-        </span>
       </nav>
 
       <RouterLink
@@ -54,6 +59,13 @@ import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
     </aside>
 
     <main class="admin-main">
+      <nav
+        class="admin-breadcrumb"
+        data-test="admin-breadcrumb"
+        aria-label="面包屑"
+      >
+        {{ breadcrumb }}
+      </nav>
       <SessionErrorBanner />
       <RouterView />
     </main>
@@ -133,24 +145,6 @@ import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
   background: color-mix(in srgb, var(--volt) 10%, transparent);
 }
 
-.admin-sidebar__link--disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.admin-sidebar__link--disabled:hover {
-  color: var(--haze);
-  background: transparent;
-}
-
-.admin-sidebar__link em {
-  font-family: var(--font-mono);
-  font-size: 8px;
-  font-style: normal;
-  letter-spacing: 0.12em;
-  color: var(--dusk);
-}
-
 .admin-sidebar__back {
   margin-top: auto;
   font-family: var(--font-mono);
@@ -166,6 +160,15 @@ import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
 .admin-main {
   min-width: 0;
   padding: clamp(28px, 4vw, 56px) clamp(20px, 4vw, 56px);
+}
+
+.admin-breadcrumb {
+  margin-bottom: 20px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--dusk);
 }
 
 .admin-main :deep(.session-error) {

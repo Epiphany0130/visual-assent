@@ -3,8 +3,6 @@ package com.guyuqi.backend.manager.websocket;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.guyuqi.backend.manager.websocket.disruptor.PictureEditEventProducer;
 import com.guyuqi.backend.manager.websocket.model.PictureEditActionEnum;
 import com.guyuqi.backend.manager.websocket.model.PictureEditMessageTypeEnum;
@@ -30,6 +28,10 @@ public class PictureEditHandler extends TextWebSocketHandler {
 
     @Resource
     private UserService userService;
+
+    /** 复用 Spring MVC 的 ObjectMapper，保证 Long 转字符串与日期格式和 REST 一致。 */
+    @Resource
+    private ObjectMapper objectMapper;
 
     @Resource
     @Lazy
@@ -60,6 +62,27 @@ public class PictureEditHandler extends TextWebSocketHandler {
         pictureEditResponseMessage.setUser(userService.getUserVO(user));
         // 广播给同一张图片的用户
         broadcastToPicture(pictureId, pictureEditResponseMessage);
+        // 新加入的客户端需要立即知道当前编辑者，否则会误以为无人编辑。
+        sendCurrentEditorState(pictureId, session);
+    }
+
+    /**
+     * 把当前编辑者状态发给指定会话（新加入或抢锁失败时使用）。
+     */
+    private void sendCurrentEditorState(Long pictureId, WebSocketSession session) throws Exception {
+        Long editingUserId = pictureEditingUsers.get(pictureId);
+        if (editingUserId == null || !session.isOpen()) {
+            return;
+        }
+        User editingUser = userService.getById(editingUserId);
+        if (editingUser == null) {
+            return;
+        }
+        PictureEditResponseMessage message = new PictureEditResponseMessage();
+        message.setType(PictureEditMessageTypeEnum.ENTER_EDIT.getValue());
+        message.setMessage(String.format("%s正在编辑图片", editingUser.getUserName()));
+        message.setUser(userService.getUserVO(editingUser));
+        session.sendMessage(new TextMessage(objectMapper.writeValueAsString(message)));
     }
 
     /**
@@ -120,6 +143,9 @@ public class PictureEditHandler extends TextWebSocketHandler {
             pictureEditResponseMessage.setMessage(message);
             pictureEditResponseMessage.setUser(userService.getUserVO(user));
             broadcastToPicture(pictureId, pictureEditResponseMessage);
+        } else {
+            // 抢锁失败时把当前编辑者告诉请求方，前端可立即显示“谁在编辑”。
+            sendCurrentEditorState(pictureId, session);
         }
     }
 
@@ -184,14 +210,7 @@ public class PictureEditHandler extends TextWebSocketHandler {
     private void broadcastToPicture(Long pictureId, PictureEditResponseMessage pictureEditResponseMessage, WebSocketSession excludeSession) throws Exception {
         Set<WebSocketSession> sessionSet = pictureSessions.get(pictureId);
         if (CollUtil.isNotEmpty(sessionSet)) {
-            // 创建 ObjectMapper
-            ObjectMapper objectMapper = new ObjectMapper();
-            // 配置序列化：将 Long 类型转为 String，解决丢失精度问题
-            SimpleModule module = new SimpleModule();
-            module.addSerializer(Long.class, ToStringSerializer.instance);
-            module.addSerializer(Long.TYPE, ToStringSerializer.instance); // 支持 long 基本类型
-            objectMapper.registerModule(module);
-            // 序列化为 JSON 字符串
+            // 序列化为 JSON 字符串（复用全局 Long→String 与日期配置）
             String message = objectMapper.writeValueAsString(pictureEditResponseMessage);
             TextMessage textMessage = new TextMessage(message);
             for (WebSocketSession session : sessionSet) {
