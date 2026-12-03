@@ -1,7 +1,6 @@
 package com.guyuqi.backend.controller;
 
 import cn.hutool.core.io.FileUtil;
-import cn.hutool.http.HttpUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
@@ -22,7 +21,6 @@ import com.guyuqi.backend.manager.auth.annotation.SaSpaceCheckPermission;
 import com.guyuqi.backend.manager.auth.model.SpaceUserPermissionConstant;
 import com.guyuqi.backend.model.dto.picture.*;
 import com.guyuqi.backend.manager.CosManager;
-import com.guyuqi.backend.config.CosClientConfig;
 import com.guyuqi.backend.model.entity.Picture;
 import com.guyuqi.backend.model.entity.Space;
 import com.guyuqi.backend.model.entity.User;
@@ -34,6 +32,7 @@ import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.service.SpaceService;
 import com.guyuqi.backend.service.UserService;
+import com.guyuqi.backend.utils.SafeImageDownloadUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -46,10 +45,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
 import java.io.File;
-import java.io.IOException;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -70,9 +70,6 @@ public class PictureController {
     private CosManager cosManager;
 
     @Resource
-    private CosClientConfig cosClientConfig;
-
-    @Resource
     private StringRedisTemplate stringRedisTemplate;
 
     @Resource
@@ -83,6 +80,12 @@ public class PictureController {
 
     @Resource
     private LogService logService;
+
+    private static final Set<String> SEARCH_IMAGE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp", "gif");
+
+    private static final long MAX_SEARCH_IMAGE_BYTES = 10L * 1024 * 1024;
+
+    private static final int DEFAULT_COLOR_SEARCH_LIMIT = 24;
 
     private final Cache<String, String> LOCAL_CACHE =
             Caffeine.newBuilder().initialCapacity(1024)
@@ -469,139 +472,186 @@ public class PictureController {
     /**
      * 上传图片以图搜图（临时文件，不入库）
      *
-     * @param file      上传的图片文件
-     * @param limit     返回结果数量上限，默认 10
-     * @param threshold 最低相似度分数，默认 60
-     * @param request   HTTP 请求对象
-     * @return 匹配的图片列表
+     * <p>需要登录：该接口会触发 COS 智能检索和图片存储，不适合完全公开。</p>
      */
     @PostMapping("/search/image")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_VIEW)
     public BaseResponse<List<PictureVO>> searchByImageUpload(
             @RequestPart("file") MultipartFile file,
             @RequestParam(defaultValue = "10") int limit,
-            @RequestParam(defaultValue = "60") int threshold,
-            HttpServletRequest request) throws IOException {
+            @RequestParam(defaultValue = "80") int threshold,
+            HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
         ThrowUtils.throwIf(file == null || file.isEmpty(), ErrorCode.PARAMS_ERROR, "图片文件不能为空");
-        // 上传到 COS 临时目录
-        String ext = FileUtil.getSuffix(file.getOriginalFilename());
-        String tempKey = "_search_temp/" + System.currentTimeMillis() + "_" + RandomUtil.randomString(16) + "." + ext;
-        File tempFile = File.createTempFile("search_", "." + ext);
+        ThrowUtils.throwIf(file.getSize() > MAX_SEARCH_IMAGE_BYTES, ErrorCode.PARAMS_ERROR, "图片大小不能超过 10MB");
+        String ext = resolveUploadExtension(file);
+        String tempKey = "_search_temp/" + System.currentTimeMillis() + "_"
+                + RandomUtil.randomString(16) + "." + ext;
+        File tempFile = null;
         try {
+            tempFile = File.createTempFile("search_", "." + ext);
             file.transferTo(tempFile);
             String tempUrl = cosManager.uploadTempSearchImage(tempKey, tempFile);
-            // 以图搜图
-            List<String> cosUris = cosManager.searchByImage(tempUrl, limit, threshold);
-            if (cosUris.isEmpty()) {
-                return ResultUtils.success(new java.util.ArrayList<>());
-            }
-            // 根据 URI 查询数据库
-            String bucket = cosClientConfig.getBucket();
-            List<PictureVO> result = new java.util.ArrayList<>();
-            for (String uri : cosUris) {
-                String path = uri.replace("cos://" + bucket + "/", "");
-                Picture matchPicture = pictureService.lambdaQuery()
-                        .like(Picture::getUrl, path)
-                        .last("LIMIT 1")
-                        .one();
-                if (matchPicture != null) {
-                    result.add(pictureService.getPictureVO(matchPicture, request));
-                }
-            }
-            // 记录以图搜图日志
-            User loginUser = userService.getLoginUser(request);
-            LogAddRequest logAddRequest = new LogAddRequest();
-            logAddRequest.setUserId(loginUser.getId());
-            logAddRequest.setUserName(loginUser.getUserName());
-            logAddRequest.setOperationType("download");
-            logAddRequest.setTargetType("picture");
-            logAddRequest.setTargetName("以图搜图");
-            logAddRequest.setStatus(1);
-            logService.addLog(logAddRequest);
-            return ResultUtils.success(result);
+            return ResultUtils.success(doSearchByImage(loginUser, tempUrl, limit, threshold, request));
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("以图搜图上传失败", e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "以图搜图失败，请稍后重试");
         } finally {
-            // 清理临时文件
-            tempFile.delete();
-            try {
-                cosManager.deleteObject(tempKey);
-            } catch (Exception e) {
-                log.warn("清理临时搜图文件失败: {}", tempKey, e);
+            if (tempFile != null) {
+                tempFile.delete();
             }
+            cleanupTempSearchObject(tempKey);
         }
     }
 
     /**
      * 通过 URL 以图搜图（临时文件，不入库）
-     *
-     * @param imageUrl 图片 URL
-     * @param limit    返回结果数量上限，默认 10
-     * @param threshold 最低相似度分数，默认 60
-     * @param request  HTTP 请求对象
-     * @return 匹配的图片列表
      */
     @GetMapping("/search/image")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_VIEW)
     public BaseResponse<List<PictureVO>> searchByImage(
             @RequestParam String imageUrl,
             @RequestParam(defaultValue = "10") int limit,
-            @RequestParam(defaultValue = "60") int threshold,
-            HttpServletRequest request) throws IOException {
+            @RequestParam(defaultValue = "80") int threshold,
+            HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
         ThrowUtils.throwIf(StrUtil.isBlank(imageUrl), ErrorCode.PARAMS_ERROR, "图片 URL 不能为空");
-        // 下载图片到临时文件，上传到 COS 临时目录
-        String ext = FileUtil.getSuffix(imageUrl);
-        if (StrUtil.isBlank(ext)) {
-            ext = "jpg";
-        }
-        String tempKey = "_search_temp/" + System.currentTimeMillis() + "_" + RandomUtil.randomString(16) + "." + ext;
-        File tempFile = File.createTempFile("search_", "." + ext);
+        String ext = resolveUrlExtension(imageUrl);
+        String tempKey = "_search_temp/" + System.currentTimeMillis() + "_"
+                + RandomUtil.randomString(16) + "." + ext;
+        File tempFile = null;
         try {
-            HttpUtil.downloadFile(imageUrl, tempFile);
+            tempFile = File.createTempFile("search_", "." + ext);
+            SafeImageDownloadUtils.download(imageUrl, tempFile, MAX_SEARCH_IMAGE_BYTES);
             String tempUrl = cosManager.uploadTempSearchImage(tempKey, tempFile);
-            // 以图搜图
-            List<String> cosUris = cosManager.searchByImage(tempUrl, limit, threshold);
-            if (cosUris.isEmpty()) {
-                return ResultUtils.success(new java.util.ArrayList<>());
-            }
-            // 根据 URI 查询数据库
-            String bucket = cosClientConfig.getBucket();
-            List<PictureVO> result = new java.util.ArrayList<>();
-            for (String uri : cosUris) {
-                String path = uri.replace("cos://" + bucket + "/", "");
-                Picture matchPicture = pictureService.lambdaQuery()
-                        .like(Picture::getUrl, path)
-                        .last("LIMIT 1")
-                        .one();
-                if (matchPicture != null) {
-                    result.add(pictureService.getPictureVO(matchPicture, request));
-                }
-            }
-            return ResultUtils.success(result);
+            return ResultUtils.success(doSearchByImage(loginUser, tempUrl, limit, threshold, request));
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("以图搜图 URL 失败, imageUrl={}", imageUrl, e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "以图搜图失败，请稍后重试");
         } finally {
-            tempFile.delete();
-            try {
-                cosManager.deleteObject(tempKey);
-            } catch (Exception e) {
-                log.warn("清理临时搜图文件失败: {}", tempKey, e);
+            if (tempFile != null) {
+                tempFile.delete();
             }
+            cleanupTempSearchObject(tempKey);
         }
     }
 
     /**
-     * 按照颜色搜索图片
-     *
-     * @param searchPictureByColorRequest 按照颜色搜索图片请求
-     * @param request HTTP 请求
-     * @return 图片VO 列表
+     * 按照颜色搜索图片（公共图库允许匿名访问）
      */
     @PostMapping("/search/color")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_VIEW)
-    public BaseResponse<List<PictureVO>> searchPictureByColor(@RequestBody SearchPictureByColorRequest searchPictureByColorRequest, HttpServletRequest request) {
+    public BaseResponse<List<PictureVO>> searchPictureByColor(
+            @RequestBody SearchPictureByColorRequest searchPictureByColorRequest,
+            HttpServletRequest request) {
         ThrowUtils.throwIf(searchPictureByColorRequest == null, ErrorCode.PARAMS_ERROR);
         String picColor = searchPictureByColorRequest.getPicColor();
         Long spaceId = searchPictureByColorRequest.getSpaceId();
-        User loginUser = userService.getLoginUser(request);
-        List<PictureVO> result = pictureService.searchPictureByColor(spaceId, picColor, loginUser);
+        // 空间搜索在 Service 内要求登录并校验 picture:view；公共图库允许匿名。
+        User loginUser = userService.getLoginUserOrNull(request);
+        int limit = searchPictureByColorRequest.getLimit() == null
+                ? DEFAULT_COLOR_SEARCH_LIMIT
+                : searchPictureByColorRequest.getLimit();
+        List<PictureVO> result = pictureService.searchPictureByColor(spaceId, picColor, loginUser, limit);
         return ResultUtils.success(result);
     }
 
+    /**
+     * 获取公共图库的主色板，供前端颜色搜索使用。
+     */
+    @GetMapping("/color_palette")
+    public BaseResponse<List<String>> listColorPalette(@RequestParam(defaultValue = "8") int limit) {
+        return ResultUtils.success(pictureService.listPublicColorPalette(limit));
+    }
+
+    /**
+     * 为缺少主色的历史图片补全主色（仅管理员）。
+     */
+    @PostMapping("/backfill/color")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<Integer> backfillDominantColors(@RequestParam(defaultValue = "10") int limit) {
+        return ResultUtils.success(pictureService.backfillDominantColors(limit));
+    }
+
+    /**
+     * 执行以图搜图并把 COS 结果映射成公共图库图片。
+     */
+    private List<PictureVO> doSearchByImage(User loginUser, String tempUrl, int limit,
+                                            int threshold, HttpServletRequest request) {
+        int safeLimit = clamp(limit, 1, 50);
+        int safeThreshold = clamp(threshold, 1, 100);
+        // 多取一些结果：数据库侧还要过滤私有空间、未审核图片和缩略图/原图副本。
+        int fetchLimit = Math.min(100, Math.max(safeLimit * 5, safeLimit + 10));
+        List<String> cosUris = cosManager.searchByImage(tempUrl, fetchLimit, safeThreshold);
+        List<PictureVO> result = new java.util.ArrayList<>();
+        if (!cosUris.isEmpty()) {
+            for (Picture matchPicture : pictureService.listPublicPicturesByCosUris(cosUris, safeLimit)) {
+                result.add(pictureService.getPictureVO(matchPicture, request));
+            }
+        }
+        LogAddRequest logAddRequest = new LogAddRequest();
+        logAddRequest.setUserId(loginUser.getId());
+        logAddRequest.setUserName(loginUser.getUserName());
+        logAddRequest.setOperationType("search");
+        logAddRequest.setTargetType("picture");
+        logAddRequest.setTargetName("以图搜图");
+        logAddRequest.setStatus(1);
+        try {
+            logService.addLog(logAddRequest);
+        } catch (Exception e) {
+            // 搜图日志失败不应让用户拿不到搜索结果。
+            log.warn("记录以图搜图日志失败", e);
+        }
+        return result;
+    }
+
+    private void cleanupTempSearchObject(String tempKey) {
+        try {
+            cosManager.deleteObject(tempKey);
+        } catch (Exception e) {
+            log.warn("清理临时搜图文件失败: {}", tempKey, e);
+        }
+    }
+
+    private String resolveUploadExtension(MultipartFile file) {
+        String ext = FileUtil.getSuffix(file.getOriginalFilename());
+        if (StrUtil.isBlank(ext)) {
+            String contentType = file.getContentType();
+            if (contentType != null) {
+                ext = switch (contentType.toLowerCase(Locale.ROOT)) {
+                    case "image/jpeg" -> "jpg";
+                    case "image/png" -> "png";
+                    case "image/webp" -> "webp";
+                    case "image/gif" -> "gif";
+                    default -> "";
+                };
+            }
+        }
+        ext = ext == null ? "" : ext.toLowerCase(Locale.ROOT);
+        ThrowUtils.throwIf(!SEARCH_IMAGE_EXTENSIONS.contains(ext), ErrorCode.PARAMS_ERROR,
+                "仅支持 JPG、PNG、WebP、GIF 格式的图片");
+        return ext;
+    }
+
+    private String resolveUrlExtension(String imageUrl) {
+        String path = imageUrl;
+        int queryIndex = path.indexOf('?');
+        if (queryIndex > -1) {
+            path = path.substring(0, queryIndex);
+        }
+        int slashIndex = path.lastIndexOf('/');
+        int dotIndex = path.lastIndexOf('.');
+        if (dotIndex > slashIndex) {
+            String ext = path.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
+            if (SEARCH_IMAGE_EXTENSIONS.contains(ext)) {
+                return ext;
+            }
+        }
+        return "jpg";
+    }
+
+    private int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
 }

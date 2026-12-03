@@ -17,6 +17,7 @@ import com.guyuqi.backend.exception.ThrowUtils;
 import com.guyuqi.backend.manager.CosManager;
 import com.guyuqi.backend.model.dto.file.UploadPictureResult;
 import com.guyuqi.backend.service.AiService;
+import com.guyuqi.backend.utils.ColorSimilarUtils;
 import com.qcloud.cos.exception.CosServiceException;
 import com.qcloud.cos.model.PutObjectResult;
 import com.qcloud.cos.model.ciModel.persistence.CIObject;
@@ -111,8 +112,14 @@ public abstract class PictureUploadTemplate {
                 // AI 图像洞察
                 String imageUrl = cosClientConfig.getHost() + uploadPath;
                 Map<String, String> aiInsight = aiService.analyzeImage(imageUrl);
-                result.setDominantColor(aiInsight.get("dominantColor"));
-                result.setDominantColorHex(aiInsight.get("dominantHex"));
+                // 模型返回的 hex 可能是 "蓝色"、rgb()、3 位 hex 等脏数据，必须校验后再入库。
+                String dominantColorHex = ColorSimilarUtils.normalizeHex(aiInsight.get("dominantHex"));
+                if (dominantColorHex == null) {
+                    // AI 不可用或返回非法值时，用本地量化结果兜底，避免图片永远搜不到颜色。
+                    dominantColorHex = ColorSimilarUtils.extractDominantColorHex(file);
+                }
+                result.setDominantColor(StrUtil.blankToDefault(aiInsight.get("dominantColor"), dominantColorHex));
+                result.setDominantColorHex(dominantColorHex);
                 result.setColorInfo(aiInsight.get("colorInfo"));
                 result.setAiAnalysis(aiInsight.get("aiAnalysis"));
                 return result;

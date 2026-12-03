@@ -24,6 +24,25 @@ const MAX_PAGE_SIZE = 20
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 const SIMILAR_PICTURE_IDS = ['p02', 'p05', 'p08', 'p11', 'p14']
 
+/** 与后端 CIEDE2000 阈值 22 大致等价的 RGB 距离阈值，仅用于 mock。 */
+const COLOR_DISTANCE_THRESHOLD = 100
+
+function normalizeHex(raw?: string): string | null {
+  if (!raw) return null
+  let value = raw.trim()
+  if (value.startsWith('#')) value = value.substring(1)
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return null
+  return `#${value.toUpperCase()}`
+}
+
+function rgbOf(hex: string): { r: number; g: number; b: number } {
+  return {
+    r: Number.parseInt(hex.slice(1, 3), 16),
+    g: Number.parseInt(hex.slice(3, 5), 16),
+    b: Number.parseInt(hex.slice(5, 7), 16)
+  }
+}
+
 function ok<T>(data: T) {
   return HttpResponse.json({ code: 0, data, message: 'ok' })
 }
@@ -404,6 +423,8 @@ export const pictureHandlers = [
   }),
 
   http.post('*/api/picture/search/image', async ({ request }) => {
+    // 与后端保持一致：以图搜图需要登录。
+    if (!getMockSession()) return fail(40100, '未登录')
     let limit = 10
     try {
       const form = await request.formData()
@@ -413,25 +434,55 @@ export const pictureHandlers = [
       // 非 multipart 请求时使用默认 limit。
     }
     const safeLimit = Math.min(MAX_PAGE_SIZE, Math.max(1, limit))
+    // 只返回公共图库、已审核的图片，模拟后端的隐私过滤。
     const similar = SIMILAR_PICTURE_IDS.flatMap((id) => {
       const picture = mockPictures.find((item) => item.id === id)
-      return picture ? [picture] : []
+      return picture && !picture.spaceId && picture.reviewStatus === 1 ? [picture] : []
     })
     return ok(similar.slice(0, safeLimit))
   }),
 
   http.post('*/api/picture/search/color', async ({ request }) => {
-    const body = (await request.json()) as { picColor?: string; spaceId?: string }
-    const wanted = body.picColor?.trim()
-    if (!wanted) return fail(40000, '颜色不能为空')
+    const body = (await request.json()) as { picColor?: string; spaceId?: string; limit?: number }
+    const wanted = normalizeHex(body.picColor)
+    if (!wanted) return fail(40000, '颜色格式错误，需为 #RRGGBB')
     const pool = mockPictures.filter((picture) =>
-      body.spaceId ? picture.spaceId === body.spaceId : !picture.spaceId
+      body.spaceId
+        ? picture.spaceId === body.spaceId
+        : !picture.spaceId && picture.reviewStatus === 1
     )
-    const matches = pool.filter(
-      (picture) =>
-        picture.dominantColorHex?.toLowerCase() === wanted.toLowerCase() ||
-        picture.dominantColor === wanted
-    )
+    const target = rgbOf(wanted)
+    const matches = pool
+      .map((picture) => {
+        const hex = normalizeHex(picture.dominantColorHex)
+        if (!hex) return { picture, distance: Number.POSITIVE_INFINITY }
+        const color = rgbOf(hex)
+        return {
+          picture,
+          distance: Math.hypot(target.r - color.r, target.g - color.g, target.b - color.b)
+        }
+      })
+      .filter((item) => item.distance <= COLOR_DISTANCE_THRESHOLD)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, Math.min(50, Math.max(1, body.limit ?? 24)))
+      .map((item) => item.picture)
     return ok(matches)
+  }),
+
+  http.get('*/api/picture/color_palette', async ({ request }) => {
+    const url = new URL(request.url)
+    const limit = Math.min(20, Math.max(1, Number(url.searchParams.get('limit')) || 8))
+    const counts = new Map<string, number>()
+    for (const picture of mockPictures) {
+      if (picture.spaceId || picture.reviewStatus !== 1) continue
+      const hex = normalizeHex(picture.dominantColorHex)
+      if (!hex) continue
+      counts.set(hex, (counts.get(hex) ?? 0) + 1)
+    }
+    const palette = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([hex]) => hex)
+    return ok(palette)
   })
 ]

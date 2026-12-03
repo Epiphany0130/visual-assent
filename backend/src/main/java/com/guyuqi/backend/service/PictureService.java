@@ -134,12 +134,40 @@ public interface PictureService extends IService<Picture> {
     void deletePicture(long pictureId, User loginUser);
 
     /**
-     * 按颜色搜索空间内的图片
+     * 按颜色搜索图片（公共图库或指定空间）
      *
-     * @param spaceId 空间 id
+     * @param spaceId 空间 id，为空时搜索公共图库
      * @param picColor 目标颜色（十六进制）
-     * @param loginUser 当前登录用户
-     * @return 相似颜色的图片列表
+     * @param loginUser 当前登录用户；公共图库允许为空
+     * @param limit 返回数量上限
+     * @return 相似颜色的图片列表，按色差从小到大排序
      */
-    List<PictureVO> searchPictureByColor(Long spaceId, String picColor, User loginUser);
+    List<PictureVO> searchPictureByColor(Long spaceId, String picColor, User loginUser, int limit);
+
+    /**
+     * 把以图搜图返回的 COS URI 映射为公共图库中已审核的图片。
+     *
+     * <p>只返回公共图库（spaceId 为空）且审核通过的记录，并按 COS 返回的相关度顺序去重。</p>
+     *
+     * @param cosUris COS 返回的 URI 列表
+     * @param limit   返回数量上限
+     * @return 匹配的图片列表
+     */
+    List<Picture> listPublicPicturesByCosUris(List<String> cosUris, int limit);
+
+    /**
+     * 获取公共图库中出现频率最高的主色，用于前端色板。
+     *
+     * @param limit 返回数量上限
+     * @return 归一化后的 {@code #RRGGBB} 列表
+     */
+    List<String> listPublicColorPalette(int limit);
+
+    /**
+     * 为缺少主色的历史图片补全主色（调用 AI 视觉分析）。
+     *
+     * @param limit 单次处理数量上限
+     * @return 成功补全的数量
+     */
+    int backfillDominantColors(int limit);
 }

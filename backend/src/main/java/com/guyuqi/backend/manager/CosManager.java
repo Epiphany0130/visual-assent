@@ -1,6 +1,7 @@
 package com.guyuqi.backend.manager;
 
 import cn.hutool.core.io.FileUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONArray;
@@ -8,8 +9,11 @@ import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import cn.hutool.json.XML;
 import com.guyuqi.backend.config.CosClientConfig;
+import com.guyuqi.backend.exception.BusinessException;
+import com.guyuqi.backend.exception.ErrorCode;
 import com.qcloud.cos.COSClient;
 import com.qcloud.cos.exception.CosClientException;
+import com.qcloud.cos.exception.CosServiceException;
 import com.qcloud.cos.http.HttpMethodName;
 import com.qcloud.cos.model.COSObject;
 import com.qcloud.cos.model.GeneratePresignedUrlRequest;
@@ -149,8 +153,21 @@ public class CosManager {
      * @param file 文件
      */
     public String uploadTempSearchImage(String key, File file) {
-        putObject(key, file);
-        return cosClientConfig.getHost() + "/" + key;
+        try {
+            putObject(key, file);
+        } catch (CosServiceException e) {
+            if (e.getStatusCode() == 401 || e.getStatusCode() == 403) {
+                log.error("上传临时搜图文件被对象存储拒绝, key={}", key, e);
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "对象存储访问被拒绝，请检查 COS 凭证配置");
+            }
+            log.error("上传临时搜图文件失败, key={}", key, e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "上传搜索图片失败，请稍后重试");
+        } catch (CosClientException e) {
+            log.error("上传临时搜图文件失败, key={}", key, e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "上传搜索图片失败，请稍后重试");
+        }
+        String host = StrUtil.removeSuffix(cosClientConfig.getHost(), "/");
+        return host + "/" + key;
     }
 
     /**
@@ -278,7 +295,7 @@ public class CosManager {
     public List<String> searchByImage(String imageUrl, int limit, int threshold) {
         try {
             // 从 URL 中提取 bucket 和 path，拼成 cos://bucket/path 格式
-            String cosHost = cosClientConfig.getHost();
+            String cosHost = StrUtil.removeSuffix(cosClientConfig.getHost(), "/");
             String bucket = cosClientConfig.getBucket();
             String path = imageUrl;
             if (imageUrl.startsWith(cosHost)) {
@@ -366,6 +383,7 @@ public class CosManager {
             HttpResponse httpResponse = HttpRequest.post(endpoint)
                     .header("Authorization", authorization)
                     .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
                     .header("Host", ciHost)
                     .body(payload)
                     .timeout(10000)
@@ -374,39 +392,77 @@ public class CosManager {
             log.info("以图搜图响应: status={}, body={}", httpResponse.getStatus(), httpResponse.body());
             if (httpResponse.getStatus() != 200) {
                 log.error("以图搜图请求失败, status={}, body={}", httpResponse.getStatus(), httpResponse.body());
-                return new ArrayList<>();
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片检索服务暂时不可用，请稍后重试");
             }
-
-            // 解析响应（COS 返回的是 XML，不是 JSON）
-            JSONObject xmlJson = XML.toJSONObject(httpResponse.body());
-            JSONObject response = xmlJson.getJSONObject("Response");
-            if (response == null) {
-                return new ArrayList<>();
-            }
-            // 多条结果时 ImageResult 是 JSONArray，单条时是 JSONObject
-            Object imageResultObj = response.get("ImageResult");
-            JSONArray imageResult;
-            if (imageResultObj instanceof JSONArray) {
-                imageResult = (JSONArray) imageResultObj;
-            } else if (imageResultObj instanceof JSONObject) {
-                imageResult = new JSONArray();
-                imageResult.add(imageResultObj);
-            } else {
-                return new ArrayList<>();
-            }
-
-            List<String> resultUris = new ArrayList<>();
-            for (int i = 0; i < imageResult.size(); i++) {
-                JSONObject item = imageResult.getJSONObject(i);
-                String uri = item.getStr("URI");
-                if (uri != null && !uri.isEmpty()) {
-                    resultUris.add(uri);
-                }
-            }
-            return resultUris;
+            return parseHybridSearchUris(httpResponse.body());
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.error("以图搜图失败, imageUrl={}", imageUrl, e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片检索失败，请稍后重试");
+        }
+    }
+
+    /**
+     * 解析 MetaInsight 混合检索响应。
+     *
+     * <p>接口文档约定响应为 JSON：
+     * {@code {"ImageResult":[{"URI":"cos://...","Score":99}],"RequestId":"..."}}。
+     * 历史实现误按 XML 解析，导致结果永远为空。这里优先按 JSON 解析，并保留 XML 兼容分支。</p>
+     *
+     * @param body 响应体
+     * @return 匹配图片的 COS URI 列表，按接口返回顺序排列
+     */
+    static List<String> parseHybridSearchUris(String body) {
+        if (StrUtil.isBlank(body)) {
             return new ArrayList<>();
+        }
+        JSONObject root = parseResponseRoot(body);
+        if (root == null) {
+            return new ArrayList<>();
+        }
+        // XML 响应会多包一层 Response；JSON 响应没有这一层。
+        JSONObject container = root.getJSONObject("Response") != null
+                ? root.getJSONObject("Response")
+                : root;
+        Object imageResultObj = container.get("ImageResult");
+        if (imageResultObj == null) {
+            return new ArrayList<>();
+        }
+        JSONArray imageResult;
+        if (imageResultObj instanceof JSONArray array) {
+            imageResult = array;
+        } else if (imageResultObj instanceof JSONObject object) {
+            imageResult = new JSONArray();
+            imageResult.add(object);
+        } else {
+            return new ArrayList<>();
+        }
+
+        List<String> resultUris = new ArrayList<>();
+        for (int i = 0; i < imageResult.size(); i++) {
+            Object item = imageResult.get(i);
+            if (!(item instanceof JSONObject jsonObject)) {
+                continue;
+            }
+            String uri = jsonObject.getStr("URI");
+            if (StrUtil.isNotBlank(uri)) {
+                resultUris.add(uri);
+            }
+        }
+        return resultUris;
+    }
+
+    private static JSONObject parseResponseRoot(String body) {
+        try {
+            return JSONUtil.parseObj(body);
+        } catch (Exception jsonException) {
+            try {
+                return XML.toJSONObject(body);
+            } catch (Exception xmlException) {
+                log.error("无法解析以图搜图响应: {}", body, xmlException);
+                return null;
+            }
         }
     }
 }

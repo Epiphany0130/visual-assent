@@ -59,6 +59,14 @@ public interface UserService extends IService<User> {
     User getLoginUser(HttpServletRequest request);
 
     /**
+     * 获取当前登录用户，未登录时返回 null（用于公共图库等可选登录场景）。
+     *
+     * @param request 请求对象
+     * @return 当前登录用户，未登录返回 null
+     */
+    User getLoginUserOrNull(HttpServletRequest request);
+
+    /**
      * 用户注销
      *
      * @param request 请求对象

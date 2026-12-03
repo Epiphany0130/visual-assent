@@ -438,42 +438,73 @@
 
 ---
 
-### `POST /picture/search/image` 🏠
+### `POST /picture/search/image` 🔑
 
-以图搜图（上传文件），返回相似图片列表。需要空间 `picture:view` 权限。
+以图搜图（上传文件），返回公共图库中相似的已审核图片。需要登录。
 
 **Content-Type:** `multipart/form-data`
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| file | File | ✅ | 搜索用的图片 |
-| limit | int | 10 | 返回数量上限 |
-| threshold | int | 60 | 最低相似度分数 |
+| file | File | ✅ | 搜索用的图片，仅支持 JPG/PNG/WebP/GIF，≤10MB |
+| limit | int | 10 | 返回数量上限，1~50 |
+| threshold | int | 80 | 最低相似度分数，1~100 |
+
+**说明：** 服务端会多取一部分 COS 结果，再过滤私有空间、未审核图片、缩略图/原图副本和临时搜图文件，最后按相关度返回。
 
 ---
 
-### `GET /picture/search/image` 🏠
+### `GET /picture/search/image` 🔑
 
-以图搜图（通过 URL）。需要空间 `picture:view` 权限。
+以图搜图（通过 URL）。需要登录；仅支持 http/https 公网图片，禁止内网地址，最大 10MB。
 
 **Query 参数：**
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | imageUrl | String | ✅ | | 图片 URL |
-| limit | int | | 10 | 返回数量上限 |
-| threshold | int | | 60 | 最低相似度分数 |
+| limit | int | | 10 | 返回数量上限，1~50 |
+| threshold | int | | 80 | 最低相似度分数，1~100 |
 
 ---
 
 ### `POST /picture/search/color` 🏠
 
-按颜色搜索图片。需要空间 `picture:view` 权限。
+按颜色搜索图片。公共图库允许匿名访问；指定 `spaceId` 时需要登录并具有 `picture:view` 权限。
+
+使用 CIEDE2000 色差（阈值 22），**只按图片主色（dominantColorHex）匹配**，不使用 colorInfo 里的次要色；无匹配时返回空数组。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| picColor | String | ✅ | 主色调 Hex，如 `#3366ff` |
-| spaceId | Long | | 空间 id |
+| picColor | String | ✅ | 主色调 Hex，如 `#3366ff`，支持 `#RGB`/`#RRGGBB` |
+| spaceId | Long | | 空间 id；为空时搜索公共图库 |
+| limit | Integer | | 返回数量上限，默认 24，最大 50 |
+
+---
+
+### `GET /picture/color_palette` 🏠
+
+获取公共图库中彼此有区分度的主色，用于前端颜色搜索色板。
+
+**Query 参数：**
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| limit | int | 8 | 返回数量上限，1~20 |
+
+**响应：** `data` 为 `string[]`，元素为 `#RRGGBB`。
+
+---
+
+### `POST /picture/backfill/color` 🔑
+
+为缺少主色的历史图片补全主色（调用 AI 视觉分析）。仅管理员可用。
+
+**Query 参数：**
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| limit | int | 10 | 单次处理数量上限，1~50 |
+
+**响应：** `data` 为本次成功补全的数量。
 
 ---
 

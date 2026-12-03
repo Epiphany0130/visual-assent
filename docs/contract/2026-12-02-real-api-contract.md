@@ -54,8 +54,8 @@
 | `POST /picture/upload` | COS 返回 `InvalidAccessKeyId`；代码已给出可操作错误“对象存储访问被拒绝，请检查 COS 凭证配置” |
 | `POST /picture/upload/url` | 同上，失败信息来自 COS |
 | `POST /picture/upload/batch` | 依赖 COS，本环境不可完成 |
-| `GET /picture/search/image` | 依赖 COS 临时文件，本环境失败；无文件时返回 `50000` |
-| `POST /picture/search/color` | 正常入参为 `#RRGGBB`；非法颜色修复前 `50000`，修复后 `40000` |
+| `GET /picture/search/image` | 需登录；仅 http/https 公网图片；COS 返回 JSON，已修复原按 XML 解析导致永远空结果的问题 |
+| `POST /picture/search/color` | 公共图库可匿名；使用 CIEDE2000 色差阈值 22；非法颜色返回 `40000` |
 | 批量上传边界 | Spring multipart 上限 10 MB；前端同样按 10 MB 校验 |
 
 ## 5. 空间与成员

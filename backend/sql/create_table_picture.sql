@@ -63,3 +63,8 @@ ALTER TABLE picture
 
 -- 创建索引
 CREATE INDEX idx_spaceId ON picture (spaceId);
+
+-- 以图搜图按 url / thumbnailUrl 精确映射，颜色搜索色板按 dominantColorHex 分组
+CREATE INDEX idx_url ON picture (url);
+CREATE INDEX idx_thumbnailUrl ON picture (thumbnailUrl);
+CREATE INDEX idx_dominantColorHex ON picture (dominantColorHex);

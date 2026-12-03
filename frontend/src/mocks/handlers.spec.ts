@@ -904,3 +904,55 @@ describe('mock picture transfer api', () => {
     expect(body.code).toBe(40100)
   })
 })
+
+describe('mock search endpoints', () => {
+  async function loginDemo() {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: 'demo', userPassword: '12345678' })
+    })
+  }
+
+  it('requires login for image search', async () => {
+    const res = await fetch('http://localhost/api/picture/search/image', { method: 'POST' })
+    const body = await res.json()
+    expect(body.code).toBe(40100)
+  })
+
+  it('returns only public approved pictures for image search', async () => {
+    await loginDemo()
+    const res = await fetch('http://localhost/api/picture/search/image', { method: 'POST' })
+    const body = await res.json()
+    expect(body.code).toBe(0)
+    expect(body.data.length).toBeGreaterThan(0)
+    for (const picture of body.data) {
+      expect(picture.spaceId).toBeUndefined()
+      expect(picture.reviewStatus).toBe(1)
+    }
+  })
+
+  it('searches colors by distance and excludes unrelated colors', async () => {
+    const res = await fetch('http://localhost/api/picture/search/color', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ picColor: '#C8FF2E' })
+    })
+    const body = await res.json()
+    expect(body.code).toBe(0)
+    expect(body.data.length).toBeGreaterThan(0)
+    for (const picture of body.data) {
+      expect(picture.dominantColorHex).toBe('#C8FF2E')
+      expect(picture.spaceId).toBeUndefined()
+      expect(picture.reviewStatus).toBe(1)
+    }
+  })
+
+  it('returns a data-driven color palette', async () => {
+    const res = await fetch('http://localhost/api/picture/color_palette?limit=3')
+    const body = await res.json()
+    expect(body.code).toBe(0)
+    expect(body.data).toHaveLength(3)
+    expect(body.data[0]).toMatch(/^#[0-9A-F]{6}$/)
+  })
+})

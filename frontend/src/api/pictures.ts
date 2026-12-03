@@ -109,5 +109,14 @@ export const pictureApi = {
       data: { picColor, spaceId }
     })
     return pictures.map(normalizePicture)
+  },
+
+  /** 公共图库中出现频率最高的主色，用于颜色搜索色板。 */
+  colorPalette(limit = 8): Promise<string[]> {
+    return request<string[]>({
+      url: '/picture/color_palette',
+      method: 'get',
+      params: { limit }
+    })
   }
 }

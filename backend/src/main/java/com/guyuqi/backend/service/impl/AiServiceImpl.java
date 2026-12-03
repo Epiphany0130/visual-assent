@@ -1,8 +1,10 @@
 package com.guyuqi.backend.service.impl;
 
+import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.guyuqi.backend.service.AiService;
+import com.guyuqi.backend.utils.ColorSimilarUtils;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -83,14 +85,30 @@ public class AiServiceImpl implements AiService {
             aiAnalysis.set("scene", json.getStr("scene"));
             result.put("aiAnalysis", aiAnalysis.toString());
 
-            // 颜色相关
+            // 颜色相关：模型输出不可信，统一归一化为 #RRGGBB 后再交给业务层。
             result.put("dominantColor", json.getStr("dominantColor"));
-            result.put("dominantHex", json.getStr("dominantHex"));
+            result.put("dominantHex", ColorSimilarUtils.normalizeHex(json.getStr("dominantHex")));
 
-            // 完整调色板 → colorInfo
-            result.put("colorInfo", json.get("colors") != null
-                    ? JSONUtil.toJsonStr(json.get("colors"))
-                    : "[]");
+            // 完整调色板 → colorInfo，过滤掉非法 hex，避免脏数据影响颜色搜索
+            JSONArray colors = json.getJSONArray("colors");
+            if (colors != null) {
+                JSONArray normalizedColors = new JSONArray();
+                for (Object item : colors) {
+                    if (item instanceof JSONObject color) {
+                        String hex = ColorSimilarUtils.normalizeHex(color.getStr("hex"));
+                        if (hex != null) {
+                            JSONObject normalized = new JSONObject();
+                            normalized.set("name", color.getStr("name"));
+                            normalized.set("hex", hex);
+                            normalized.set("ratio", color.get("ratio"));
+                            normalizedColors.add(normalized);
+                        }
+                    }
+                }
+                result.put("colorInfo", normalizedColors.toString());
+            } else {
+                result.put("colorInfo", "[]");
+            }
 
         } catch (Exception e) {
             log.error("AI 图像分析失败, imageUrl={}", imageUrl, e);

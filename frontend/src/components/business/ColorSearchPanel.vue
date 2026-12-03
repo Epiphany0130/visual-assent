@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { pictureApi } from '@/api/pictures'
 import type { PictureVO } from '@/api/types'
 import AppEmpty from '@/components/base/AppEmpty.vue'
@@ -14,8 +14,8 @@ interface PaletteColor {
   hex: string
 }
 
-/** 与 mock 主色数据一致的固定色板。 */
-const PALETTE: PaletteColor[] = [
+/** 图库暂时没有主色数据时的兜底色板；真实色板由 /picture/color_palette 返回。 */
+const DEFAULT_PALETTE: PaletteColor[] = [
   { name: '暖橙', hex: '#E8894A' },
   { name: '青柠', hex: '#C8FF2E' },
   { name: '冷灰', hex: '#9A958C' },
@@ -24,7 +24,8 @@ const PALETTE: PaletteColor[] = [
   { name: '骨白', hex: '#ECE6DC' }
 ]
 
-const selected = ref<PaletteColor | null>(null)
+const palette = ref<PaletteColor[]>([...DEFAULT_PALETTE])
+const selectedHex = ref('')
 const results = ref<PictureVO[]>([])
 const loading = ref(false)
 const searched = ref(false)
@@ -32,22 +33,35 @@ const error = ref<string | null>(null)
 const checked = ref(false)
 let requestId = 0
 
-const selectedHex = computed(() => selected.value?.hex ?? '')
-const selectedName = computed(() => selected.value?.name ?? '')
+const selectedName = computed(() => {
+  const matched = palette.value.find((color) => color.hex === selectedHex.value)
+  return matched && matched.name !== matched.hex ? matched.name : ''
+})
 
 function toMessage(value: unknown): string {
   return value instanceof Error && value.message ? value.message : '颜色搜索失败，请稍后重试'
 }
 
+async function loadPalette(): Promise<void> {
+  try {
+    const hexes = await pictureApi.colorPalette(8)
+    if (hexes.length) {
+      palette.value = hexes.map((hex) => ({ name: hex, hex }))
+    }
+  } catch {
+    // 色板接口不可用时保留兜底色板，自定义取色仍然可用。
+  }
+}
+
 async function search(): Promise<void> {
-  if (!selected.value || loading.value) return
+  if (!selectedHex.value || loading.value) return
   const id = ++requestId
   loading.value = true
   error.value = null
   results.value = []
   searched.value = false
   try {
-    const matches = await pictureApi.searchColor(selected.value.hex)
+    const matches = await pictureApi.searchColor(selectedHex.value)
     if (id !== requestId) return
     results.value = matches
     searched.value = true
@@ -59,8 +73,8 @@ async function search(): Promise<void> {
   }
 }
 
-function select(color: PaletteColor): void {
-  selected.value = color
+function setColor(hex: string): void {
+  selectedHex.value = hex.toUpperCase()
   checked.value = true
   results.value = []
   searched.value = false
@@ -69,10 +83,22 @@ function select(color: PaletteColor): void {
   loading.value = false
 }
 
+function select(color: PaletteColor): void {
+  setColor(color.hex)
+}
+
+function handleCustomColor(event: Event): void {
+  const value = (event.target as HTMLInputElement).value
+  if (/^#[0-9a-f]{6}$/i.test(value)) {
+    setColor(value)
+  }
+}
+
 function reset(): void {
   requestId += 1
   loading.value = false
-  selected.value = null
+  palette.value = palette.value.length ? palette.value : [...DEFAULT_PALETTE]
+  selectedHex.value = ''
   results.value = []
   searched.value = false
   error.value = null
@@ -82,6 +108,10 @@ function clearAndClose(): void {
   reset()
   emit('close')
 }
+
+onMounted(() => {
+  void loadPalette()
+})
 </script>
 
 <template>
@@ -115,7 +145,7 @@ function clearAndClose(): void {
       aria-label="选择主色"
     >
       <button
-        v-for="color in PALETTE"
+        v-for="color in palette"
         :key="color.hex"
         type="button"
         class="color-panel__swatch"
@@ -127,17 +157,32 @@ function clearAndClose(): void {
         @click="select(color)"
       >
         <span class="color-panel__dot" />
-        <span class="color-panel__name">{{ color.name }}</span>
+        <span
+          v-if="color.name !== color.hex"
+          class="color-panel__name"
+        >{{ color.name }}</span>
         <span class="color-panel__hex">{{ color.hex }}</span>
       </button>
     </div>
+
+    <label class="color-panel__custom">
+      <span class="color-panel__custom-label">自定义颜色</span>
+      <input
+        type="color"
+        class="color-panel__custom-input"
+        data-test="color-custom"
+        :value="selectedHex || '#E8894A'"
+        @input="handleCustomColor"
+      >
+      <code class="color-panel__custom-hex">{{ selectedHex || '未选择' }}</code>
+    </label>
 
     <div class="color-panel__actions">
       <button
         type="button"
         class="color-panel__search"
         data-test="color-search"
-        :disabled="!selected || loading"
+        :disabled="!selectedHex || loading"
         @click="search"
       >
         搜索这个颜色
@@ -152,11 +197,11 @@ function clearAndClose(): void {
         清除颜色条件
       </button>
       <p
-        v-if="selected"
+        v-if="selectedHex"
         class="color-panel__hint"
         role="status"
       >
-        当前主色：{{ selectedName }} {{ selectedHex }}
+        当前主色：{{ selectedName ? `${selectedName} ` : '' }}{{ selectedHex }}
       </p>
     </div>
 
@@ -289,6 +334,40 @@ function clearAndClose(): void {
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--haze);
+}
+
+.color-panel__custom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px dashed var(--ash);
+  border-radius: var(--radius-card);
+}
+
+.color-panel__custom-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--haze);
+}
+
+.color-panel__custom-input {
+  width: 44px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.color-panel__custom-hex {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--bone);
 }
 
 .color-panel__actions {

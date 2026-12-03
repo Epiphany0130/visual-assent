@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { pictureApi } from '@/api/pictures'
 import type { PictureVO } from '@/api/types'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import PictureCard from './PictureCard.vue'
+import { useUserStore } from '@/stores/user'
 
 const emit = defineEmits<{ close: [] }>()
+const route = useRoute()
+const userStore = useUserStore()
+const canSearch = computed(() => userStore.isLoggedIn)
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const ACCEPTED_LABEL = 'JPG、PNG、WebP、GIF'
@@ -146,89 +151,107 @@ onBeforeUnmount(releasePreview)
       </button>
     </header>
 
-    <div class="image-panel__picker">
-      <label
-        class="image-panel__select"
-        for="gallery-image-input"
-      >
-        选择图片
-      </label>
-      <input
-        id="gallery-image-input"
-        class="image-panel__input"
-        data-test="image-input"
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
-        @change="handleFile"
-      >
-      <p class="image-panel__note">
-        支持 {{ ACCEPTED_LABEL }}，单张不超过 5MB。
+    <div
+      v-if="!canSearch"
+      class="image-panel__auth"
+      data-test="image-login-required"
+    >
+      <p class="image-panel__auth-text">
+        以图搜图需要登录后使用，公共图库浏览不受影响。
       </p>
-    </div>
-
-    <p
-      v-if="validationError"
-      class="image-panel__validation"
-      data-test="image-error"
-      role="alert"
-    >
-      {{ validationError }}
-    </p>
-
-    <div
-      v-if="previewUrl"
-      class="image-panel__preview"
-    >
-      <img
-        :src="previewUrl"
-        alt="待搜索的图片预览"
-        data-test="image-preview"
+      <RouterLink
+        class="image-panel__auth-link"
+        :to="{ name: 'login', query: { redirect: route.fullPath } }"
       >
-      <div class="image-panel__preview-meta">
-        <span class="image-panel__preview-label">查询图片</span>
-        <button
-          type="button"
-          class="image-panel__reset"
-          data-test="image-clear"
-          @click="clearAndClose"
-        >
-          清除图片条件
-        </button>
-      </div>
+        去登录
+      </RouterLink>
     </div>
 
-    <AppSkeleton v-if="loading" />
-    <AppError
-      v-else-if="error"
-      :message="error"
-      @retry="retry"
-    />
-    <div
-      v-else-if="searched && !results.length"
-      data-test="image-empty"
-    >
-      <AppEmpty
-        title="没有找到相似图片"
-        description="换一张图片，或稍后再试。"
+    <template v-else>
+      <div class="image-panel__picker">
+        <label
+          class="image-panel__select"
+          for="gallery-image-input"
+        >
+          选择图片
+        </label>
+        <input
+          id="gallery-image-input"
+          class="image-panel__input"
+          data-test="image-input"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          @change="handleFile"
+        >
+        <p class="image-panel__note">
+          支持 {{ ACCEPTED_LABEL }}，单张不超过 5MB。
+        </p>
+      </div>
+
+      <p
+        v-if="validationError"
+        class="image-panel__validation"
+        data-test="image-error"
+        role="alert"
+      >
+        {{ validationError }}
+      </p>
+
+      <div
+        v-if="previewUrl"
+        class="image-panel__preview"
+      >
+        <img
+          :src="previewUrl"
+          alt="待搜索的图片预览"
+          data-test="image-preview"
+        >
+        <div class="image-panel__preview-meta">
+          <span class="image-panel__preview-label">查询图片</span>
+          <button
+            type="button"
+            class="image-panel__reset"
+            data-test="image-clear"
+            @click="clearAndClose"
+          >
+            清除图片条件
+          </button>
+        </div>
+      </div>
+
+      <AppSkeleton v-if="loading" />
+      <AppError
+        v-else-if="error"
+        :message="error"
+        @retry="retry"
       />
-    </div>
-    <div
-      v-else-if="results.length"
-      class="image-panel__results"
-      data-test="image-results"
-    >
-      <PictureCard
-        v-for="picture in results"
-        :key="picture.id"
-        :picture="picture"
-      />
-    </div>
-    <p
-      v-else
-      class="image-panel__placeholder"
-    >
-      上传一张图片，找到公共图库中视觉上相近的素材。
-    </p>
+      <div
+        v-else-if="searched && !results.length"
+        data-test="image-empty"
+      >
+        <AppEmpty
+          title="没有找到相似图片"
+          description="换一张图片，或稍后再试。"
+        />
+      </div>
+      <div
+        v-else-if="results.length"
+        class="image-panel__results"
+        data-test="image-results"
+      >
+        <PictureCard
+          v-for="picture in results"
+          :key="picture.id"
+          :picture="picture"
+        />
+      </div>
+      <p
+        v-else
+        class="image-panel__placeholder"
+      >
+        上传一张图片，找到公共图库中视觉上相近的素材。
+      </p>
+    </template>
   </section>
 </template>
 
@@ -380,5 +403,32 @@ onBeforeUnmount(releasePreview)
   padding: 20px 0;
   font-size: 13px;
   color: var(--haze);
+}
+
+.image-panel__auth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 20px;
+  border: 1px dashed var(--ash);
+  border-radius: var(--radius-card);
+}
+
+.image-panel__auth-text {
+  margin: 0;
+  color: var(--haze);
+}
+
+.image-panel__auth-link {
+  padding: 8px 14px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--bone);
+  border: 1px solid var(--ash);
+  border-radius: var(--radius-pill);
 }
 </style>

@@ -20,5 +20,10 @@ public class SearchPictureByColorRequest implements Serializable {
      */
     private Long spaceId;
 
+    /**
+     * 返回数量上限，默认 24
+     */
+    private Integer limit;
+
     private static final long serialVersionUID = 1L;
 }

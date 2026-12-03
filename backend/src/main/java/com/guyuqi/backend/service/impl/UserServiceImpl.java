@@ -200,6 +200,21 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
     }
 
     /**
+     * 获取当前登录用户，未登录时返回 null。
+     */
+    @Override
+    public User getLoginUserOrNull(HttpServletRequest request) {
+        try {
+            return getLoginUser(request);
+        } catch (BusinessException e) {
+            if (e.getCode() == ErrorCode.NOT_LOGIN_ERROR.getCode()) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
+    /**
      * 用户注销
      * @param request 请求对象
      * @return 注销结果

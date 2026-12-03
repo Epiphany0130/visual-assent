@@ -7,6 +7,7 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.guyuqi.backend.config.CosClientConfig;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.ThrowUtils;
@@ -30,6 +31,7 @@ import com.guyuqi.backend.model.enums.PictureReviewStatusEnum;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.model.vo.user.UserVO;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
+import com.guyuqi.backend.service.AiService;
 import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.mapper.PictureMapper;
@@ -53,6 +55,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.awt.*;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -91,6 +95,20 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
 
     @Resource
     private SpaceUserAuthManager spaceUserAuthManager;
+
+    @Resource
+    private CosClientConfig cosClientConfig;
+
+    @Resource
+    private AiService aiService;
+
+    /** 以图搜图临时文件所在目录，不会被映射为图库图片。 */
+    private static final String SEARCH_TEMP_PREFIX = "_search_temp/";
+
+    /** 颜色搜索允许的最大色差（CIEDE2000），超过视为不匹配。 */
+    private static final double COLOR_MATCH_MAX_DELTA_E = 22.0;
+
+    private static final int COLOR_SEARCH_MAX_LIMIT = 50;
 
     /**
      * 上传图片
@@ -312,7 +330,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
             }
         }
         // 排序
-        queryWrapper.orderBy(StrUtil.isNotEmpty(sortField), sortOrder.equals("ascend"), sortField);
+        boolean ascending = "ascend".equalsIgnoreCase(sortOrder);
+        queryWrapper.orderBy(StrUtil.isNotEmpty(sortField), ascending, sortField);
         return queryWrapper;
     }
 
@@ -331,8 +350,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         Long userId = picture.getUserId();
         if (userId != null && userId > 0) {
             User user = userService.getById(userId);
-            UserVO userVO = userService.getUserVO(user);
-            pictureVO.setUser(userVO);
+            if (user != null) {
+                UserVO userVO = userService.getUserVO(user);
+                pictureVO.setUser(userVO);
+            }
         }
         return pictureVO;
     }
@@ -364,7 +385,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
             if (userIdUserListMap.containsKey(userId)) {
                 user = userIdUserListMap.get(userId).get(0);
             }
-            pictureVO.setUser(userService.getUserVO(user));
+            if (user != null) {
+                pictureVO.setUser(userService.getUserVO(user));
+            }
         });
         pictureVOPage.setRecords(pictureVOList);
         return pictureVOPage;
@@ -690,33 +713,30 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
 
 
     /**
-     * 按颜色搜索图片（支持公共图库和私有空间）
+     * 按颜色搜索图片（公共图库或指定空间）
      *
-     * @param spaceId 空间 id（可选，为空时查询公共图库）
-     * @param picColor 目标颜色（十六进制）
-     * @param loginUser 当前登录用户
-     * @return 相似颜色的图片列表
+     * <p>使用 CIEDE2000 色差，只返回色差不超过阈值的图片；没有匹配时返回空列表，
+     * 不再无条件返回前 N 张。公共图库允许匿名访问，空间搜索要求具有 picture:view 权限。</p>
      */
     @Override
-    public List<PictureVO> searchPictureByColor(Long spaceId, String picColor, User loginUser) {
-        // 1. 校验参数
-        ThrowUtils.throwIf(StrUtil.isBlank(picColor), ErrorCode.PARAMS_ERROR);
-        ThrowUtils.throwIf(loginUser == null, ErrorCode.NO_AUTH_ERROR);
-        // 2. 如果指定了空间，校验空间权限
-        if (spaceId != null) {
-            Space space = spaceService.getById(spaceId);
-            ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-            if (!loginUser.getId().equals(space.getUserId())) {
-                throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "没有空间访问权限");
-            }
-        }
-        // 3. 查询图片（必须有主色调）
-        // 如果指定了空间，查询该空间的图片；否则查询公共图库（spaceId 为 null）
+    public List<PictureVO> searchPictureByColor(Long spaceId, String picColor, User loginUser, int limit) {
+        String normalizedColor = ColorSimilarUtils.normalizeHex(picColor);
+        ThrowUtils.throwIf(normalizedColor == null, ErrorCode.PARAMS_ERROR, "颜色格式错误，需为 #RRGGBB");
+        Color targetColor = ColorSimilarUtils.parseHex(normalizedColor);
+        ThrowUtils.throwIf(targetColor == null, ErrorCode.PARAMS_ERROR, "颜色格式错误，需为 #RRGGBB");
+
         List<Picture> pictureList;
         if (spaceId != null) {
+            ThrowUtils.throwIf(loginUser == null, ErrorCode.NO_AUTH_ERROR, "空间图片搜索需要登录");
+            Space space = spaceService.getById(spaceId);
+            ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+            List<String> permissionList = spaceUserAuthManager.getPermissionList(space, loginUser);
+            ThrowUtils.throwIf(!permissionList.contains(SpaceUserPermissionConstant.PICTURE_VIEW),
+                    ErrorCode.NO_AUTH_ERROR, "没有空间访问权限");
             pictureList = this.lambdaQuery()
                     .eq(Picture::getSpaceId, spaceId)
                     .isNotNull(Picture::getDominantColorHex)
+                    .ne(Picture::getDominantColorHex, "")
                     .list();
         } else {
             // 公共图库：spaceId 为 null 且已审核通过
@@ -724,48 +744,319 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
                     .isNull(Picture::getSpaceId)
                     .eq(Picture::getReviewStatus, PictureReviewStatusEnum.PASS.getValue())
                     .isNotNull(Picture::getDominantColorHex)
+                    .ne(Picture::getDominantColorHex, "")
                     .list();
         }
-        // 如果没有图片，直接返回空列表
         if (CollUtil.isEmpty(pictureList)) {
             return Collections.emptyList();
         }
-        // 将目标颜色转为 Color 对象；非法颜色返回参数错误而不是 50000。
-        Color targetColor;
-        try {
-            targetColor = Color.decode(picColor);
-        } catch (NumberFormatException e) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "颜色格式错误，需为 #RRGGBB");
-        }
-        // 4. 计算相似度并排序
-        List<Picture> sortedPictures = pictureList.stream()
-                .sorted(Comparator.comparingDouble(picture -> {
-                    // 提取图片主色调
-                    String hexColor = picture.getDominantColorHex();
-                    // 没有主色调的图片放到最后
-                    if (StrUtil.isBlank(hexColor)) {
-                        return Double.MAX_VALUE;
-                    }
-                    try {
-                        Color pictureColor = Color.decode(hexColor);
-                        // 越大越相似
-                        return -ColorSimilarUtils.calculateSimilarity(targetColor, pictureColor);
-                    } catch (NumberFormatException e) {
-                        return Double.MAX_VALUE;
-                    }
-                }))
-                // 取前 12 个
-                .limit(12)
-                .collect(Collectors.toList());
 
-        // 转换为 PictureVO
-        return sortedPictures.stream()
-                .map(PictureVO::objToVo)
+        int safeLimit = clamp(limit, 1, COLOR_SEARCH_MAX_LIMIT);
+        return pictureList.stream()
+                .map(picture -> new PictureColorMatch(picture, dominantDeltaE(picture, targetColor)))
+                .filter(match -> match.deltaE() <= COLOR_MATCH_MAX_DELTA_E)
+                .sorted(Comparator.comparingDouble(PictureColorMatch::deltaE))
+                .limit(safeLimit)
+                .map(match -> this.getPictureVO(match.picture(), null))
                 .collect(Collectors.toList());
     }
 
+    @Override
+    public List<Picture> listPublicPicturesByCosUris(List<String> cosUris, int limit) {
+        if (CollUtil.isEmpty(cosUris) || limit <= 0) {
+            return Collections.emptyList();
+        }
+        String host = StrUtil.removeSuffix(cosClientConfig.getHost(), "/");
+        String bucket = cosClientConfig.getBucket();
+        // 1. 完整 URL 精确匹配（COS host 与数据库 URL 一致时命中）
+        Map<String, Integer> urlOrder = new LinkedHashMap<>();
+        // 2. 对象 key 主干/文件名匹配（兼容 CDN 自定义域名、原图/webp/缩略图变体）
+        Map<String, Integer> tokenOrder = new LinkedHashMap<>();
+        int order = 0;
+        for (String uri : cosUris) {
+            String key = extractCosKey(uri, bucket);
+            if (StrUtil.isBlank(key) || key.startsWith(SEARCH_TEMP_PREFIX)) {
+                continue;
+            }
+            for (String candidateKey : candidateCosKeys(key)) {
+                urlOrder.putIfAbsent(host + "/" + candidateKey, order);
+            }
+            String stem = cosKeyStem(key);
+            tokenOrder.putIfAbsent(stem, order);
+            String fileName = key.substring(key.lastIndexOf('/') + 1);
+            tokenOrder.putIfAbsent(fileName, order);
+            order++;
+        }
+        if (urlOrder.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<String> urls = urlOrder.keySet();
+        List<Picture> matches = this.lambdaQuery()
+                .and(wrapper -> {
+                    wrapper.in(Picture::getUrl, urls)
+                            .or()
+                            .in(Picture::getThumbnailUrl, urls);
+                    for (String token : tokenOrder.keySet()) {
+                        // 兼容 richardgu.xyz 这类自定义 CDN：数据库 URL 的 host/path 前缀
+                        // 可能与 COS key 不同，但对象 key 的主干或文件名通常保持一致。
+                        String pattern = "%" + escapeLike("/" + token)
+                                + (token.contains(".") ? "" : ".%");
+                        wrapper.or().apply("url LIKE {0}", pattern)
+                                .or().apply("thumbnailUrl LIKE {0}", pattern);
+                    }
+                })
+                .isNull(Picture::getSpaceId)
+                .eq(Picture::getReviewStatus, PictureReviewStatusEnum.PASS.getValue())
+                .list();
+        if (CollUtil.isEmpty(matches)) {
+            return Collections.emptyList();
+        }
+
+        Map<Long, Integer> pictureOrder = new HashMap<>();
+        for (Picture picture : matches) {
+            int best = Integer.MAX_VALUE;
+            if (picture.getUrl() != null && urlOrder.containsKey(picture.getUrl())) {
+                best = Math.min(best, urlOrder.get(picture.getUrl()));
+            }
+            if (picture.getThumbnailUrl() != null && urlOrder.containsKey(picture.getThumbnailUrl())) {
+                best = Math.min(best, urlOrder.get(picture.getThumbnailUrl()));
+            }
+            for (Map.Entry<String, Integer> entry : tokenOrder.entrySet()) {
+                if (containsKeyToken(picture.getUrl(), entry.getKey())
+                        || containsKeyToken(picture.getThumbnailUrl(), entry.getKey())) {
+                    best = Math.min(best, entry.getValue());
+                }
+            }
+            if (best != Integer.MAX_VALUE) {
+                pictureOrder.put(picture.getId(), best);
+            }
+        }
+        return matches.stream()
+                .filter(picture -> pictureOrder.containsKey(picture.getId()))
+                .sorted(Comparator.comparingInt(picture -> pictureOrder.get(picture.getId())))
+                .limit(limit)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<String> listPublicColorPalette(int limit) {
+        int safeLimit = clamp(limit, 1, 20);
+        QueryWrapper<Picture> queryWrapper = new QueryWrapper<>();
+        queryWrapper.select("dominantColorHex", "COUNT(*) AS cnt")
+                .isNull("spaceId")
+                .eq("reviewStatus", PictureReviewStatusEnum.PASS.getValue())
+                .isNotNull("dominantColorHex")
+                .ne("dominantColorHex", "")
+                .groupBy("dominantColorHex")
+                .orderByDesc("cnt")
+                // 多取一些候选，再按色差挑出彼此有区分度的颜色。
+                .last("LIMIT " + Math.max(50, safeLimit * 8));
+        List<Map<String, Object>> rows = baseMapper.selectMaps(queryWrapper);
+        List<String> candidates = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            for (Object value : row.values()) {
+                if (value instanceof String raw) {
+                    String hex = ColorSimilarUtils.normalizeHex(raw);
+                    if (hex != null) {
+                        candidates.add(hex);
+                        break;
+                    }
+                }
+            }
+        }
+        return pickDiversePalette(candidates, safeLimit);
+    }
+
+    /**
+     * 从出现频率较高的主色中挑出彼此有区分度的颜色，避免色板全是相近的灰/棕。
+     */
+    static List<String> pickDiversePalette(List<String> candidates, int limit) {
+        List<String> palette = new ArrayList<>();
+        List<Color> chosenColors = new ArrayList<>();
+        for (String candidate : candidates) {
+            String hex = ColorSimilarUtils.normalizeHex(candidate);
+            if (hex == null || palette.contains(hex)) {
+                continue;
+            }
+            Color color = ColorSimilarUtils.parseHex(hex);
+            if (color == null) {
+                continue;
+            }
+            boolean distinct = chosenColors.stream()
+                    .allMatch(chosen -> ColorSimilarUtils.calculateDeltaE(chosen, color) > 20.0);
+            if (distinct) {
+                palette.add(hex);
+                chosenColors.add(color);
+                if (palette.size() >= limit) {
+                    return palette;
+                }
+            }
+        }
+        // 数据库里的主色如果太集中，允许用相近色补足数量。
+        for (String candidate : candidates) {
+            String hex = ColorSimilarUtils.normalizeHex(candidate);
+            if (hex != null && !palette.contains(hex)) {
+                palette.add(hex);
+                if (palette.size() >= limit) {
+                    return palette;
+                }
+            }
+        }
+        return palette;
+    }
+
+    @Override
+    public int backfillDominantColors(int limit) {
+        int safeLimit = clamp(limit, 1, 50);
+        List<Picture> pictures = this.lambdaQuery()
+                .and(wrapper -> wrapper.isNull(Picture::getDominantColorHex)
+                        .or()
+                        .eq(Picture::getDominantColorHex, ""))
+                .last("LIMIT " + safeLimit)
+                .list();
+        int updated = 0;
+        for (Picture picture : pictures) {
+            try {
+                Map<String, String> insight = aiService.analyzeImage(picture.getUrl());
+                String hex = ColorSimilarUtils.normalizeHex(insight.get("dominantHex"));
+                if (hex == null) {
+                    continue;
+                }
+                Picture update = new Picture();
+                update.setId(picture.getId());
+                update.setDominantColorHex(hex);
+                String colorName = insight.get("dominantColor");
+                if (StrUtil.isNotBlank(colorName)) {
+                    update.setDominantColor(colorName);
+                }
+                String colorInfo = insight.get("colorInfo");
+                if (StrUtil.isNotBlank(colorInfo)) {
+                    update.setColorInfo(colorInfo);
+                }
+                if (this.updateById(update)) {
+                    updated++;
+                }
+            } catch (Exception e) {
+                log.warn("补全图片主色失败, pictureId={}", picture.getId(), e);
+            }
+        }
+        return updated;
+    }
+
+    /**
+     * 只按主色计算色差。
+     *
+     * <p>不能拿 colorInfo 里的任意一种颜色参与匹配，否则一张蓝色海景图里只要
+     * 有一小块深色礁石，就会被“深色搜索”命中，与“按主色检索”的语义不符。</p>
+     */
+    static double dominantDeltaE(Picture picture, Color targetColor) {
+        if (picture == null) {
+            return Double.MAX_VALUE;
+        }
+        return deltaEForHex(picture.getDominantColorHex(), targetColor);
+    }
+
+    private static double deltaEForHex(String hex, Color targetColor) {
+        Color color = ColorSimilarUtils.parseHex(hex);
+        if (color == null) {
+            return Double.MAX_VALUE;
+        }
+        return ColorSimilarUtils.calculateDeltaE(targetColor, color);
+    }
+
+    /**
+     * 从 cos://bucket/key 中提取对象 key。
+     */
+    static String extractCosKey(String uri, String bucket) {
+        if (StrUtil.isBlank(uri) || StrUtil.isBlank(bucket)) {
+            return null;
+        }
+        String prefix = "cos://" + bucket + "/";
+        if (!uri.startsWith(prefix)) {
+            return null;
+        }
+        String key = uri.substring(prefix.length());
+        int queryIndex = key.indexOf('?');
+        if (queryIndex > -1) {
+            key = key.substring(0, queryIndex);
+        }
+        int exclIndex = key.indexOf('!');
+        if (exclIndex > -1) {
+            key = key.substring(0, exclIndex);
+        }
+        try {
+            key = URLDecoder.decode(key.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+            // 保留原始 key，避免解码失败导致完全匹配不上。
+        }
+        while (key.startsWith("/")) {
+            key = key.substring(1);
+        }
+        return key;
+    }
+
+    /**
+     * 数据库里存的是压缩后的 webp 地址，而数据集可能返回原图或缩略图，
+     * 这里生成等价的候选 key，尽量把同一个对象映射回数据库记录。
+     */
+    static Set<String> candidateCosKeys(String key) {
+        LinkedHashSet<String> candidates = new LinkedHashSet<>();
+        candidates.add(key);
+        String withoutThumbnail = key.replaceFirst("_thumbnail(\\.[^./]+)$", "$1");
+        candidates.add(withoutThumbnail);
+
+        int slashIndex = withoutThumbnail.lastIndexOf('/');
+        int dotIndex = withoutThumbnail.lastIndexOf('.');
+        String mainName;
+        String extension;
+        if (dotIndex > slashIndex) {
+            mainName = withoutThumbnail.substring(0, dotIndex);
+            extension = withoutThumbnail.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
+        } else {
+            mainName = withoutThumbnail;
+            extension = "";
+        }
+        if ("webp".equals(extension)) {
+            for (String candidateExtension : List.of("jpg", "jpeg", "png", "gif")) {
+                candidates.add(mainName + "." + candidateExtension);
+            }
+        } else if (!extension.isEmpty()) {
+            candidates.add(mainName + ".webp");
+        }
+        return candidates;
+    }
+
+    static String cosKeyStem(String key) {
+        String withoutThumbnail = key.replaceFirst("_thumbnail(\\.[^./]+)$", "$1");
+        int slashIndex = withoutThumbnail.lastIndexOf('/');
+        int dotIndex = withoutThumbnail.lastIndexOf('.');
+        if (dotIndex > slashIndex) {
+            return withoutThumbnail.substring(0, dotIndex);
+        }
+        return withoutThumbnail;
+    }
+
+    private static boolean containsKeyToken(String url, String token) {
+        if (url == null || StrUtil.isBlank(token)) {
+            return false;
+        }
+        int queryIndex = url.indexOf('?');
+        String path = queryIndex > -1 ? url.substring(0, queryIndex) : url;
+        return path.endsWith("/" + token) || path.contains("/" + token + ".");
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
+    private int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private record PictureColorMatch(Picture picture, double deltaE) {
+    }
+
 }
-
-
-
-

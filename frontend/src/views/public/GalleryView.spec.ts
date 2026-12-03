@@ -12,7 +12,8 @@ vi.mock('@/api/pictures', () => ({
     tags: ['建筑'], category: '建筑', permissionList: []
   }] }),
     searchColor: vi.fn(),
-    searchImage: vi.fn()
+    searchImage: vi.fn(),
+    colorPalette: vi.fn().mockResolvedValue([])
   }
 }))
 
@@ -39,8 +40,21 @@ function createGalleryRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/gallery', name: 'gallery', component: GalleryView },
-      { path: '/p/:id', name: 'picture', component: { template: '<div />' } }
+      { path: '/p/:id', name: 'picture', component: { template: '<div />' } },
+      { path: '/login', name: 'login', component: { template: '<div />' } }
     ]
+  })
+}
+
+function testPinia() {
+  return createTestingPinia({
+    stubActions: false,
+    initialState: {
+      user: {
+        user: { id: 'u1', userAccount: 'demo', userName: 'Demo', userRole: 'user' },
+        initialized: true
+      }
+    }
   })
 }
 
@@ -48,7 +62,7 @@ async function mountGallery(path = '/gallery') {
   const router = createGalleryRouter()
   await router.push(path)
   const wrapper = mount(GalleryView, {
-    global: { plugins: [router, createTestingPinia({ stubActions: false })] }
+    global: { plugins: [router, testPinia()] }
   })
   return { router, wrapper }
 }
@@ -64,15 +78,18 @@ beforeEach(() => {
   vi.mocked(pictureApi.listPage).mockResolvedValue(firstPage)
   vi.mocked(pictureApi.searchColor).mockReset()
   vi.mocked(pictureApi.searchImage).mockReset()
+  vi.mocked(pictureApi.colorPalette).mockReset()
+  vi.mocked(pictureApi.colorPalette).mockResolvedValue([])
 })
 
 it('renders cards and syncs search text into the query', async () => {
   const router = createRouter({ history: createMemoryHistory(), routes: [
   { path: '/gallery', name: 'gallery', component: GalleryView },
-  { path: '/p/:id', name: 'picture', component: { template: '<div />' } }
+  { path: '/p/:id', name: 'picture', component: { template: '<div />' } },
+  { path: '/login', name: 'login', component: { template: '<div />' } }
 ] })
   await router.push('/gallery')
-  const wrapper = mount(GalleryView, { global: { plugins: [router, createTestingPinia({ stubActions: false })] } })
+  const wrapper = mount(GalleryView, { global: { plugins: [router, testPinia()] } })
   await flushPromises()
   expect(wrapper.text()).toContain('混凝土美术馆')
   await wrapper.get('[data-test="search"]').setValue('美术馆')
@@ -320,4 +337,32 @@ it('previews a selected image and renders similar pictures', async () => {
   expect(pictureApi.searchImage).toHaveBeenCalledWith(file)
   expect(wrapper.get('[data-test="image-preview"]').attributes('src')).toBe('blob:preview')
   expect(wrapper.get('[data-test="image-results"]').text()).toContain('相似图片')
+})
+
+it('searches a custom color instead of only the preset palette', async () => {
+  vi.mocked(pictureApi.searchColor).mockResolvedValue([])
+  const { wrapper } = await mountSettledGallery()
+  await wrapper.get('[data-test="color-mode"]').trigger('click')
+  const input = wrapper.get('[data-test="color-custom"]')
+  await input.setValue('#3366ff')
+  await wrapper.get('[data-test="color-search"]').trigger('click')
+  await flushPromises()
+
+  expect(pictureApi.searchColor).toHaveBeenCalledWith('#3366FF')
+})
+
+it('asks a guest to log in before using image search', async () => {
+  const router = createGalleryRouter()
+  await router.push('/gallery')
+  const pinia = createTestingPinia({
+    stubActions: false,
+    initialState: { user: { user: null, initialized: true } }
+  })
+  const wrapper = mount(GalleryView, { global: { plugins: [router, pinia] } })
+  await flushPromises()
+
+  await wrapper.get('[data-test="image-mode"]').trigger('click')
+
+  expect(wrapper.get('[data-test="image-login-required"]').text()).toContain('登录')
+  expect(wrapper.find('[data-test="image-input"]').exists()).toBe(false)
 })
