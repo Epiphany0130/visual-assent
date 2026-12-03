@@ -124,8 +124,8 @@
 | 场景 | 实际结果 |
 | --- | --- |
 | `POST /ai/generate/prompt/optimize` | 正常返回 `optimizedPrompt`；模型已从不可用的 `mimo-v2.5` 切到 `mimo-v2.6-pro` |
-| `POST /ai/generate/image` | 返回任务 ID 字符串，任务状态 0/1/2/3 |
-| `GET /ai/generate/task/{id}` | `taskId` 字符串；成功时 `imageUrl/pictureId`，失败时 `errorMsg` |
+| `POST /ai/generate/image` | 返回任务 ID 字符串，任务状态 0/1/2/3/4；成功后不自动入库 |
+| `GET /ai/generate/task/{id}` | `taskId` 字符串；生成成功时 `imageUrl`（未入库），保存后返回 `pictureId`；失败时 `errorMsg` |
 | 结果入库 | 依赖 COS；本环境上传失败，任务以 `status=3, errorMsg=上传失败` 结束 |
 
 ## 11. 发现并修复的问题
@@ -234,5 +234,5 @@
 - 更新生产后端 `cos.client.secretId` / `cos.client.secretKey`，重启 `visual-assets.service`
 - 实测文件上传：返回 `PictureVO`，COS 原图 `200`，缩略图、标签、主色、AI 分析均写入
 - 实测批量上传：2 个文件带 `spaceId` / `projectName` 成功入库
-- 实测 AI 生图：任务 `status=2`，`imageUrl` 在 COS，`pictureId` 已生成
+- 实测 AI 生图：任务 `status=2` 只返回 COS 临时 `imageUrl`；调用 `/ai/generate/task/{id}/save` 后才生成 `pictureId`，`/discard` 会把状态置为 4 并清理临时图。
 - 验证数据已清理，公共图库恢复为 120 张

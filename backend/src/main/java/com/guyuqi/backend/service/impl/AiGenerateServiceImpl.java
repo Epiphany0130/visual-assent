@@ -1,24 +1,28 @@
 package com.guyuqi.backend.service.impl;
 
 import cn.hutool.core.date.DateUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import cn.hutool.json.JSONObject;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
+import com.guyuqi.backend.exception.ThrowUtils;
+import com.guyuqi.backend.manager.CosManager;
 import com.guyuqi.backend.manager.ai.TencentImageGenerateManager;
 import com.guyuqi.backend.manager.upload.AiPictureUpload;
 import com.guyuqi.backend.mapper.AiGenerateTaskMapper;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
+import com.guyuqi.backend.model.dto.picture.PictureUploadRequest;
 import com.guyuqi.backend.model.dto.file.UploadPictureResult;
 import com.guyuqi.backend.model.entity.AiGenerateTask;
 import com.guyuqi.backend.model.entity.Picture;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
+import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.service.AiGenerateService;
 import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
-import com.guyuqi.backend.service.UserService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -48,10 +52,10 @@ public class AiGenerateServiceImpl implements AiGenerateService {
     private AiPictureUpload aiPictureUpload;
 
     @Resource
-    private PictureService pictureService;
+    private CosManager cosManager;
 
     @Resource
-    private UserService userService;
+    private PictureService pictureService;
 
     @Resource
     private LogService logService;
@@ -198,10 +202,8 @@ public class AiGenerateServiceImpl implements AiGenerateService {
                         // 复用上传模板：上传 COS + 图片处理 + 标签 + OCR + 颜色分析 + AI 分析
                         String uploadPathPrefix = String.format("ai_generate/%d", task.getUserId());
                         UploadPictureResult result = aiPictureUpload.uploadPicture(tempFile, uploadPathPrefix, String.valueOf(task.getUserId()));
-                        // 创建 Picture 记录
-                        Long pictureId = createPictureFromUploadResult(result, task.getUserId(), task.getOptimizedPrompt());
+                        // 只上传到临时目录；用户选择保存位置后再正式入库。
                         task.setImageUrl(result.getUrl());
-                        task.setPictureId(pictureId);
                     } finally {
                         tempFile.delete();
                     }
@@ -238,40 +240,80 @@ public class AiGenerateServiceImpl implements AiGenerateService {
     }
 
     /**
-     * 根据上传结果创建 Picture 记录
-     *
-     * @param result  上传结果（包含 COS URL、图片信息、标签、OCR、颜色分析等）
-     * @param userId  用户 id
-     * @param prompt  生图 prompt
-     * @return Picture id
+     * 把生成的图片保存到公共图库或指定空间。
      */
-    private Long createPictureFromUploadResult(UploadPictureResult result, Long userId, String prompt) {
-        User loginUser = userService.getById(userId);
-        Picture picture = new Picture();
-        picture.setUrl(result.getUrl());
-        picture.setThumbnailUrl(result.getThumbnailUrl());
-        String userName = loginUser != null ? loginUser.getUserName() : "unknown";
-        picture.setName("AiGenerate_" + userName + "_" + System.currentTimeMillis());
-        picture.setPicSize(result.getPicSize());
-        picture.setPicWidth(result.getPicWidth());
-        picture.setPicHeight(result.getPicHeight());
-        picture.setPicScale(result.getPicScale());
-        picture.setPicFormat(result.getPicFormat());
-        picture.setTags(result.getTags());
-        picture.setOcrResult(result.getOcrResult());
-        picture.setDominantColor(result.getDominantColor());
-        picture.setDominantColorHex(result.getDominantColorHex());
-        picture.setColorInfo(result.getColorInfo());
-        picture.setAiAnalysis(result.getAiAnalysis());
-        picture.setUserId(userId);
-        picture.setSource("ai_generate");
-        if (loginUser != null) {
-            pictureService.fillReviewParams(picture, loginUser);
-        } else {
-            picture.setReviewStatus(1);
+    @Override
+    public PictureVO saveGeneratedPicture(Long taskId, Long spaceId, String picName, User loginUser) {
+        AiGenerateTask task = getTaskForUser(taskId, loginUser);
+        if (task.getPictureId() != null) {
+            Picture existing = pictureService.getById(task.getPictureId());
+            ThrowUtils.throwIf(existing == null, ErrorCode.NOT_FOUND_ERROR, "已保存的图片不存在");
+            return pictureService.getPictureVO(existing, null);
         }
-        pictureService.save(picture);
-        return picture.getId();
+        ThrowUtils.throwIf(task.getStatus() == null || task.getStatus() != 2,
+                ErrorCode.OPERATION_ERROR, "任务尚未生成完成，无法保存");
+        String imageUrl = task.getImageUrl();
+        ThrowUtils.throwIf(StrUtil.isBlank(imageUrl), ErrorCode.OPERATION_ERROR, "生成图片不存在");
+
+        PictureUploadRequest uploadRequest = new PictureUploadRequest();
+        uploadRequest.setFileUrl(imageUrl);
+        uploadRequest.setSpaceId(spaceId);
+        uploadRequest.setPicName(resolvePictureName(task, picName));
+        // 复用普通上传流程：校验空间权限/额度、生成缩略图与分析数据。
+        PictureVO pictureVO = pictureService.uploadPicture(imageUrl, uploadRequest, loginUser);
+
+        task.setPictureId(pictureVO.getId());
+        task.setImageUrl(pictureVO.getUrl());
+        aiGenerateTaskMapper.updateById(task);
+        // 正式入库后再清理临时生成文件，避免保存失败时把原图也删掉。
+        cleanupGeneratedImage(imageUrl);
+        return pictureVO;
+    }
+
+    /**
+     * 放弃保存生成结果，并清理临时文件。
+     */
+    @Override
+    public boolean discardGeneratedPicture(Long taskId, User loginUser) {
+        AiGenerateTask task = getTaskForUser(taskId, loginUser);
+        ThrowUtils.throwIf(task.getPictureId() != null,
+                ErrorCode.OPERATION_ERROR, "图片已保存，不能放弃");
+        ThrowUtils.throwIf(task.getStatus() == null || task.getStatus() != 2,
+                ErrorCode.OPERATION_ERROR, "任务尚未生成完成，无法放弃");
+        cleanupGeneratedImage(task.getImageUrl());
+        task.setStatus(4);
+        task.setImageUrl(null);
+        aiGenerateTaskMapper.updateById(task);
+        return true;
+    }
+
+    private AiGenerateTask getTaskForUser(Long taskId, User loginUser) {
+        ThrowUtils.throwIf(taskId == null || taskId <= 0, ErrorCode.PARAMS_ERROR, "任务 id 无效");
+        AiGenerateTask task = aiGenerateTaskMapper.selectById(taskId);
+        ThrowUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        boolean owner = task.getUserId() != null && task.getUserId().equals(loginUser.getId());
+        ThrowUtils.throwIf(!owner, ErrorCode.NO_AUTH_ERROR, "只能操作自己的生成任务");
+        return task;
+    }
+
+    private String resolvePictureName(AiGenerateTask task, String picName) {
+        if (StrUtil.isNotBlank(picName)) {
+            return StrUtil.subPre(picName.trim(), 128);
+        }
+        String prompt = StrUtil.blankToDefault(task.getOriginalPrompt(), "AI生成");
+        return StrUtil.subPre("AI生成_" + prompt, 128);
+    }
+
+    private void cleanupGeneratedImage(String imageUrl) {
+        if (StrUtil.isBlank(imageUrl)) {
+            return;
+        }
+        try {
+            cosManager.deleteAiGeneratedImage(imageUrl);
+        } catch (Exception e) {
+            // 清理失败不应影响保存/放弃已经完成的结果。
+            log.warn("清理 AI 生成临时图片失败, url={}", imageUrl, e);
+        }
     }
 
     /**

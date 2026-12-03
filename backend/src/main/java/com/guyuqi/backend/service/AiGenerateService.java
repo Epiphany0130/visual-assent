@@ -2,6 +2,8 @@ package com.guyuqi.backend.service;
 
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
+import com.guyuqi.backend.model.entity.User;
+import com.guyuqi.backend.model.vo.picture.PictureVO;
 
 /**
  * AI 绘图服务接口
@@ -34,4 +36,24 @@ public interface AiGenerateService {
      * @return 任务状态
      */
     TaskStatusResponse queryTaskStatus(Long taskId);
+
+    /**
+     * 把生成的图片保存到公共图库或指定空间
+     *
+     * @param taskId   任务 id
+     * @param spaceId  目标空间 id；为空表示公共图库
+     * @param picName  图片名称；为空时按 prompt 生成默认名称
+     * @param loginUser 当前登录用户
+     * @return 入库后的图片
+     */
+    PictureVO saveGeneratedPicture(Long taskId, Long spaceId, String picName, User loginUser);
+
+    /**
+     * 放弃保存生成结果，并清理临时文件
+     *
+     * @param taskId    任务 id
+     * @param loginUser 当前登录用户
+     * @return 是否成功
+     */
+    boolean discardGeneratedPicture(Long taskId, User loginUser);
 }

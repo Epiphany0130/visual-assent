@@ -6,7 +6,7 @@ create table if not exists ai_generate_task
     originalPrompt   text                               null comment '用户原始输入',
     optimizedPrompt  text                               null comment '优化后的 prompt',
     modelParams      varchar(512)                       null comment '生图参数 JSON（尺寸、风格等）',
-    status           int      default 0                 not null comment '任务状态：0-待生成; 1-生成中; 2-成功; 3-失败',
+    status           int      default 0                 not null comment '任务状态：0-待生成; 1-生成中; 2-成功; 3-失败; 4-已放弃',
     imageUrl         varchar(512)                       null comment '生成的图片 url',
     pictureId        bigint                             null comment '入库后的素材 id',
     errorMsg         varchar(512)                       null comment '失败原因',

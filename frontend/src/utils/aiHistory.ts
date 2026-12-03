@@ -4,7 +4,7 @@ const HISTORY_KEY = 'lumen-ai-history'
 const HISTORY_LIMIT = 20
 
 function isHistoryStatus(value: unknown): value is AiHistoryItem['status'] {
-  return value === 0 || value === 1 || value === 2 || value === 3
+  return value === 0 || value === 1 || value === 2 || value === 3 || value === 4
 }
 
 function isHistoryItem(value: unknown): value is AiHistoryItem {

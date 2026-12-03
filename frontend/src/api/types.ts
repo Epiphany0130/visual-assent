@@ -418,13 +418,18 @@ export interface UserAnalysis {
   count: number
 }
 
-/** AI 生图任务状态：0 待生成、1 生成中、2 成功、3 失败。 */
+/** AI 生图任务状态：0 待生成、1 生成中、2 成功、3 失败、4 已放弃保存。 */
 export interface AiTaskStatus {
   taskId: string
-  status: 0 | 1 | 2 | 3
+  status: 0 | 1 | 2 | 3 | 4
   imageUrl?: string
   pictureId?: string
   errorMsg?: string
+  /** 保存后的目标空间信息，用于结果区与本地历史展示。 */
+  savedSpaceId?: string
+  savedSpaceName?: string
+  /** 保存后的审核状态：1 已通过、0 待审核。 */
+  savedReviewStatus?: number
 }
 
 /** AI 生图提交参数。 */
@@ -440,9 +445,12 @@ export interface AiHistoryItem {
   prompt: string
   width: number
   height: number
-  status: 0 | 1 | 2 | 3
+  status: 0 | 1 | 2 | 3 | 4
   imageUrl?: string
   pictureId?: string
   errorMsg?: string
+  savedSpaceId?: string
+  savedSpaceName?: string
+  savedReviewStatus?: number
   createTime: string
 }

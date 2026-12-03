@@ -1049,3 +1049,112 @@ describe('mock picture edit api', () => {
     expect(body.code).toBe(40100)
   })
 })
+
+describe('mock ai save api', () => {
+  let basePictures: PictureVO[]
+  let baseSpaces: SpaceVO[]
+
+  beforeEach(() => {
+    basePictures = mockPictures.map((picture) => ({
+      ...picture,
+      tags: picture.tags ? [...picture.tags] : undefined
+    }))
+    baseSpaces = mockSpaces.map((space) => ({ ...space }))
+  })
+
+  afterEach(() => {
+    mockPictures.splice(0, mockPictures.length, ...basePictures)
+    mockSpaces.splice(0, mockSpaces.length, ...baseSpaces)
+  })
+
+  async function login(account = 'demo'): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: account, userPassword: '12345678' })
+    })
+  }
+
+  async function post(path: string, body: unknown): Promise<any> {
+    const res = await fetch(`http://localhost${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  async function createFinishedTask(prompt = '山间晨雾'): Promise<string> {
+    const created = await post('/api/ai/generate/image', { prompt, width: 1024, height: 1024 })
+    const taskId = String(created.data)
+    await fetch(`http://localhost/api/ai/generate/task/${taskId}`)
+    await fetch(`http://localhost/api/ai/generate/task/${taskId}`)
+    return taskId
+  }
+
+  it('keeps the generated image out of the gallery until it is saved', async () => {
+    await login()
+    const before = mockPictures.length
+    const taskId = await createFinishedTask()
+
+    const status = await fetch(`http://localhost/api/ai/generate/task/${taskId}`)
+    const body = await status.json()
+
+    expect(body.data.status).toBe(2)
+    expect(body.data.pictureId).toBeUndefined()
+    expect(mockPictures).toHaveLength(before)
+  })
+
+  it('saves a generated image into a space the user can upload to', async () => {
+    await login()
+    const taskId = await createFinishedTask()
+    const before = mockSpaces.find((space) => space.id === 's01')?.totalCount ?? 0
+
+    const saved = await post(`/api/ai/generate/task/${taskId}/save`, { spaceId: 's01' })
+
+    expect(saved.code).toBe(0)
+    expect(saved.data.spaceId).toBe('s01')
+    expect(saved.data.name).toContain('AI生成_')
+    expect(saved.data.reviewStatus).toBe(0)
+    expect(mockSpaces.find((space) => space.id === 's01')?.totalCount).toBe(before + 1)
+
+    const status = await fetch(`http://localhost/api/ai/generate/task/${taskId}`)
+    expect((await status.json()).data.pictureId).toBe(saved.data.id)
+  })
+
+  it('saves to the public gallery with pending review for a normal user', async () => {
+    await login()
+    const taskId = await createFinishedTask()
+
+    const saved = await post(`/api/ai/generate/task/${taskId}/save`, {})
+
+    expect(saved.code).toBe(0)
+    expect(saved.data.spaceId).toBeUndefined()
+    expect(saved.data.reviewStatus).toBe(0)
+  })
+
+  it('forbids saving into a space without upload permission', async () => {
+    await login()
+    const taskId = await createFinishedTask()
+
+    const saved = await post(`/api/ai/generate/task/${taskId}/save`, { spaceId: 's05' })
+
+    expect(saved.code).toBe(40100)
+  })
+
+  it('discards an unsaved result and rejects a later save', async () => {
+    await login()
+    const taskId = await createFinishedTask()
+
+    const discarded = await post(`/api/ai/generate/task/${taskId}/discard`, {})
+    expect(discarded.code).toBe(0)
+
+    const status = await fetch(`http://localhost/api/ai/generate/task/${taskId}`)
+    const body = await status.json()
+    expect(body.data.status).toBe(4)
+    expect(body.data.imageUrl).toBeUndefined()
+
+    const saved = await post(`/api/ai/generate/task/${taskId}/save`, {})
+    expect(saved.code).not.toBe(0)
+  })
+})

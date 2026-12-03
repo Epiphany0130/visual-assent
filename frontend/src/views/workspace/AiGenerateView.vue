@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { aiApi } from '@/api/ai'
-import type { AiHistoryItem, AiTaskStatus } from '@/api/types'
+import { spaceApi, spaceUserApi } from '@/api/spaces'
+import type { AiHistoryItem, AiTaskStatus, SpaceVO } from '@/api/types'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
+import { useUserStore } from '@/stores/user'
 import {
   clearHistory,
   loadHistory,
@@ -37,8 +39,11 @@ const STATUS_LABELS: Record<AiTaskStatus['status'], string> = {
   0: '待生成',
   1: '生成中',
   2: '成功',
-  3: '失败'
+  3: '失败',
+  4: '已放弃'
 }
+
+const store = useUserStore()
 
 const prompt = ref('')
 const promptError = ref('')
@@ -58,6 +63,14 @@ const pollError = ref('')
 
 const history = ref<AiHistoryItem[]>(loadHistory())
 const clearOpen = ref(false)
+
+const spaces = ref<SpaceVO[]>([])
+const targetsLoading = ref(false)
+const selectedTargetId = ref('public')
+const saving = ref(false)
+const discardOpen = ref(false)
+const discarding = ref(false)
+const saveError = ref('')
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 /** 单调递增的任务令牌，防止迟到的创建请求覆盖后来打开的历史任务。 */
@@ -90,6 +103,120 @@ const submitLabel = computed(() => {
 
 function toMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback
+}
+
+function spaceTypeLabel(space: SpaceVO): string {
+  return space.spaceType === 1 ? '团队' : '私有'
+}
+
+function savedLabel(status: AiTaskStatus): string {
+  if (!status.pictureId) return ''
+  if (status.savedSpaceName) return `已保存到「${status.savedSpaceName}」`
+  if (status.savedReviewStatus === 0) return '已提交公共图库审核'
+  return '已保存到公共图库'
+}
+
+/** 可保存的目标：自己拥有的空间 + 作为 editor/admin 加入的空间。 */
+async function loadSpaces(): Promise<void> {
+  if (targetsLoading.value) return
+  targetsLoading.value = true
+  try {
+    const userId = store.user?.id
+    const [owned, memberships] = await Promise.all([
+      userId ? spaceApi.listPage({ userId, current: 1, pageSize: 20 }) : Promise.resolve(null),
+      spaceUserApi.listMy().catch(() => [])
+    ])
+    const map = new Map<string, SpaceVO>()
+    for (const space of owned?.records ?? []) map.set(space.id, space)
+    for (const membership of memberships) {
+      const space = membership.space
+      if (!space) continue
+      if (membership.spaceRole !== 'admin' && membership.spaceRole !== 'editor') continue
+      map.set(space.id, space)
+    }
+    spaces.value = [...map.values()]
+    if (
+      selectedTargetId.value !== 'public' &&
+      !spaces.value.some((space) => space.id === selectedTargetId.value)
+    ) {
+      selectedTargetId.value = 'public'
+    }
+  } catch {
+    spaces.value = []
+  } finally {
+    targetsLoading.value = false
+  }
+}
+
+function patchStatus(taskId: string, patch: Partial<AiTaskStatus>): void {
+  const apply = (status: AiTaskStatus | null): AiTaskStatus | null =>
+    status && status.taskId === taskId ? { ...status, ...patch } : status
+  taskStatus.value = apply(taskStatus.value)
+  lastResult.value = apply(lastResult.value)
+}
+
+function patchHistory(taskId: string, patch: Partial<AiHistoryItem>): void {
+  const existing = history.value.find((item) => item.taskId === taskId)
+  if (!existing) return
+  history.value = upsertHistory(history.value, { ...existing, ...patch })
+  saveHistory(history.value)
+}
+
+async function saveResult(): Promise<void> {
+  const result = displayResult.value
+  if (!result || result.status !== 2 || result.pictureId || saving.value) return
+  saving.value = true
+  saveError.value = ''
+  try {
+    const space =
+      selectedTargetId.value === 'public'
+        ? undefined
+        : spaces.value.find((item) => item.id === selectedTargetId.value)
+    const picture = await aiApi.save(result.taskId, space?.id)
+    const patch: Partial<AiTaskStatus> = {
+      imageUrl: picture.url,
+      pictureId: picture.id,
+      savedSpaceId: picture.spaceId,
+      savedSpaceName: space?.spaceName,
+      savedReviewStatus: picture.reviewStatus
+    }
+    patchStatus(result.taskId, patch)
+    patchHistory(result.taskId, patch)
+  } catch (cause) {
+    saveError.value = toMessage(cause, '保存失败，请稍后重试')
+  } finally {
+    saving.value = false
+  }
+}
+
+function askDiscard(): void {
+  if (saving.value || discarding.value) return
+  discardOpen.value = true
+}
+
+async function confirmDiscard(): Promise<void> {
+  const result = displayResult.value
+  if (!result || result.pictureId || discarding.value) return
+  discarding.value = true
+  saveError.value = ''
+  try {
+    await aiApi.discard(result.taskId)
+    const patch: Partial<AiTaskStatus> = {
+      status: 4,
+      imageUrl: undefined,
+      pictureId: undefined,
+      savedSpaceId: undefined,
+      savedSpaceName: undefined,
+      savedReviewStatus: undefined
+    }
+    patchStatus(result.taskId, patch)
+    patchHistory(result.taskId, patch)
+    discardOpen.value = false
+  } catch (cause) {
+    saveError.value = toMessage(cause, '放弃失败，请稍后重试')
+  } finally {
+    discarding.value = false
+  }
 }
 
 function validatePrompt(value = prompt.value): boolean {
@@ -157,16 +284,20 @@ function saveToHistory(status: AiTaskStatus): void {
   if (!taskId.value || !activeParams.value) return
   const existing = history.value.find((item) => item.taskId === taskId.value)
   const item: AiHistoryItem = {
+    ...existing,
     taskId: taskId.value,
     prompt: activeParams.value.prompt,
     width: activeParams.value.width,
     height: activeParams.value.height,
     status: status.status,
-    createTime: existing?.createTime ?? new Date().toISOString()
+    createTime: existing?.createTime ?? new Date().toISOString(),
+    imageUrl: status.imageUrl,
+    pictureId: status.pictureId,
+    errorMsg: status.errorMsg,
+    savedSpaceId: status.savedSpaceId,
+    savedSpaceName: status.savedSpaceName,
+    savedReviewStatus: status.savedReviewStatus
   }
-  if (status.imageUrl) item.imageUrl = status.imageUrl
-  if (status.pictureId) item.pictureId = status.pictureId
-  if (status.errorMsg) item.errorMsg = status.errorMsg
   history.value = upsertHistory(history.value, item)
   saveHistory(history.value)
 }
@@ -203,6 +334,8 @@ async function submit(next?: TaskParams): Promise<void> {
   submitting.value = true
   submitError.value = ''
   pollError.value = ''
+  saveError.value = ''
+  discardOpen.value = false
   try {
     const id = await aiApi.generate(params)
     if (!mounted || token !== taskToken) return
@@ -248,8 +381,13 @@ function reopenHistory(item: AiHistoryItem): void {
     status: item.status,
     imageUrl: item.imageUrl,
     pictureId: item.pictureId,
-    errorMsg: item.errorMsg
+    errorMsg: item.errorMsg,
+    savedSpaceId: item.savedSpaceId,
+    savedSpaceName: item.savedSpaceName,
+    savedReviewStatus: item.savedReviewStatus
   }
+  saveError.value = ''
+  discardOpen.value = false
   lastResult.value = item.status === 2 || item.status === 3 ? taskStatus.value : null
   if (item.status === 0 || item.status === 1) schedulePoll()
 }
@@ -275,6 +413,17 @@ function confirmClear(): void {
   clearOpen.value = false
 }
 
+onMounted(() => {
+  void loadSpaces()
+})
+
+watch(
+  () => store.user?.id,
+  (id, previous) => {
+    if (id && id !== previous) void loadSpaces()
+  }
+)
+
 onBeforeUnmount(() => {
   mounted = false
   stopPoll()
@@ -291,7 +440,7 @@ onBeforeUnmount(() => {
         AI 生图
       </h1>
       <p class="ai__lead">
-        用一句描述生成视觉素材，结果会自动存入公共图库。
+        用一句描述生成视觉素材，生成后可选择保存到公共图库或空间，也可以放弃。
       </p>
     </header>
 
@@ -421,7 +570,7 @@ onBeforeUnmount(() => {
           {{ submitLabel }}
         </button>
         <p class="ai__hint">
-          生成成功后会自动入库到公共图库，无需手动保存。
+          生成完成后可自由选择保存位置。
         </p>
       </form>
 
@@ -478,23 +627,116 @@ onBeforeUnmount(() => {
                 :src="displayResult.imageUrl"
                 :alt="activeParams?.prompt ?? 'AI 生成图片'"
               >
-              <p class="ai__success-copy">
-                已存入公共图库
-              </p>
-              <RouterLink
-                v-if="displayResult.pictureId"
-                class="ai__link"
-                data-test="picture-link"
-                :to="`/p/${displayResult.pictureId}`"
-              >
-                查看图片详情
-              </RouterLink>
-              <p
+              <template v-if="displayResult.pictureId">
+                <p
+                  class="ai__success-copy"
+                  data-test="result-saved"
+                >
+                  {{ savedLabel(displayResult) }}
+                </p>
+                <RouterLink
+                  class="ai__link"
+                  data-test="picture-link"
+                  :to="`/p/${displayResult.pictureId}`"
+                >
+                  查看图片详情
+                </RouterLink>
+              </template>
+
+              <div
                 v-else
-                class="ai__note"
-                data-test="storing-note"
+                class="ai__save"
+                data-test="save-panel"
               >
-                图片仍在入库，稍后可在公共图库查看。
+                <p class="ai__save-title">
+                  选择保存位置
+                </p>
+                <select
+                  v-model="selectedTargetId"
+                  class="ai__select"
+                  data-test="save-target"
+                  :disabled="saving || targetsLoading"
+                >
+                  <option value="public">
+                    公共图库
+                  </option>
+                  <option
+                    v-for="space in spaces"
+                    :key="space.id"
+                    :value="space.id"
+                  >
+                    {{ spaceTypeLabel(space) }} · {{ space.spaceName }}
+                  </option>
+                </select>
+                <p
+                  v-if="targetsLoading"
+                  class="ai__note"
+                >
+                  空间加载中…
+                </p>
+                <p
+                  v-else-if="!spaces.length"
+                  class="ai__note"
+                  data-test="no-spaces"
+                >
+                  暂无可保存的空间，仍可存入公共图库。
+                </p>
+                <p
+                  v-if="selectedTargetId === 'public'"
+                  class="ai__note"
+                >
+                  公共图库中的图片可能需要管理员审核。
+                </p>
+                <p
+                  v-if="saveError"
+                  class="ai__error"
+                  data-test="save-error"
+                  role="alert"
+                >
+                  {{ saveError }}
+                </p>
+                <div class="ai__save-actions">
+                  <button
+                    type="button"
+                    class="ai__primary"
+                    data-test="save-result"
+                    :disabled="saving || discarding"
+                    @click="saveResult"
+                  >
+                    {{ saving ? '保存中…' : '保存' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="ai__ghost"
+                    data-test="discard-result"
+                    :disabled="saving || discarding"
+                    @click="askDiscard"
+                  >
+                    放弃保存
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="ai__ghost"
+                data-test="generate-again"
+                :disabled="submitting || isActive"
+                @click="generateAgain"
+              >
+                再次生成
+              </button>
+            </div>
+            <div
+              v-else-if="displayResult.status === 4"
+              class="ai__discarded"
+              data-test="result-discarded"
+            >
+              <p class="ai__success-copy">
+                已放弃保存
+              </p>
+              <p class="ai__note">
+                这张生成图不会进入任何图库。
               </p>
               <button
                 type="button"
@@ -596,6 +838,15 @@ onBeforeUnmount(() => {
       confirm-text="清除"
       @confirm="confirmClear"
       @cancel="clearOpen = false"
+    />
+
+    <ConfirmDialog
+      :open="discardOpen"
+      title="放弃保存"
+      content="放弃后这张生成图会从临时存储中删除，且无法恢复。"
+      confirm-text="放弃"
+      @confirm="confirmDiscard"
+      @cancel="discardOpen = false"
     />
   </section>
 </template>
@@ -918,6 +1169,55 @@ onBeforeUnmount(() => {
   font-size: 13px;
   line-height: 1.6;
   color: var(--haze);
+}
+
+.ai__save {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 16px;
+  background: var(--night);
+  border: 1px solid var(--ash);
+  border-radius: 8px;
+}
+
+.ai__save-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--bone);
+}
+
+.ai__select {
+  width: 100%;
+  padding: 10px 12px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--bone);
+  background: var(--charcoal);
+  border: 1px solid var(--ash);
+  border-radius: 6px;
+}
+
+.ai__select:focus-visible {
+  border-color: var(--volt);
+  outline: none;
+}
+
+.ai__save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.ai__discarded {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
 }
 
 .ai__failure-title {

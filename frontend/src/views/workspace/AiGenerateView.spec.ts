@@ -1,19 +1,45 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { createTestingPinia } from '@pinia/testing'
+import { setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AiGenerateView from './AiGenerateView.vue'
 import { aiApi } from '@/api/ai'
-import type { AiHistoryItem, AiTaskStatus } from '@/api/types'
+import { spaceApi, spaceUserApi } from '@/api/spaces'
+import { useUserStore } from '@/stores/user'
+import type { AiHistoryItem, AiTaskStatus, PictureVO, SpaceVO } from '@/api/types'
 
 vi.mock('@/api/ai', () => ({
   aiApi: {
     optimize: vi.fn(),
     generate: vi.fn(),
-    getTask: vi.fn()
+    getTask: vi.fn(),
+    save: vi.fn(),
+    discard: vi.fn()
   }
 }))
 
+vi.mock('@/api/spaces', () => ({
+  spaceApi: { listPage: vi.fn() },
+  spaceUserApi: { listMy: vi.fn() }
+}))
+
 const HISTORY_KEY = 'lumen-ai-history'
+
+const ownedSpace: SpaceVO = {
+  id: 's01',
+  spaceName: 'Demo 私人空间',
+  spaceType: 0,
+  userId: 'u01'
+}
+
+const savedPicture: PictureVO = {
+  id: 'p-ai-t1',
+  url: '/mock/pictures/p01.jpg',
+  name: 'AI生成_黄昏天台',
+  reviewStatus: 1,
+  picSize: 0
+}
 
 let wrapper: ReturnType<typeof mount> | null = null
 
@@ -38,6 +64,12 @@ function historyItem(taskId: string, overrides: Partial<AiHistoryItem> = {}): Ai
 }
 
 async function mountView() {
+  const pinia = createTestingPinia({ stubActions: false })
+  setActivePinia(pinia)
+  const user = useUserStore()
+  user.user = { id: 'u01', userAccount: 'demo', userName: 'Demo 创作者', userRole: 'user' }
+  user.initialized = true
+
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -47,7 +79,7 @@ async function mountView() {
   })
   await router.push('/ai')
   await router.isReady()
-  wrapper = mount(AiGenerateView, { global: { plugins: [router] } })
+  wrapper = mount(AiGenerateView, { global: { plugins: [pinia, router] } })
   await flushPromises()
   return wrapper
 }
@@ -66,6 +98,15 @@ beforeEach(() => {
   vi.mocked(aiApi.optimize).mockResolvedValue({ optimizedPrompt: '优化后的描述' })
   vi.mocked(aiApi.generate).mockResolvedValue('t1')
   vi.mocked(aiApi.getTask).mockResolvedValue(taskStatus('t1', 1))
+  vi.mocked(aiApi.save).mockResolvedValue(savedPicture)
+  vi.mocked(aiApi.discard).mockResolvedValue(true)
+  vi.mocked(spaceApi.listPage).mockResolvedValue({
+    current: 1,
+    pageSize: 20,
+    total: 1,
+    records: [ownedSpace]
+  })
+  vi.mocked(spaceUserApi.listMy).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -149,9 +190,9 @@ describe('AiGenerateView generation', () => {
     expect(aiApi.getTask).toHaveBeenCalledTimes(1)
   })
 
-  it('stops polling on success and shows the gallery copy with a picture link', async () => {
+  it('stops polling on success and asks where to save', async () => {
     vi.mocked(aiApi.getTask).mockResolvedValue(
-      taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg', pictureId: 'p01' })
+      taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg' })
     )
     const view = await mountView()
 
@@ -159,8 +200,11 @@ describe('AiGenerateView generation', () => {
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
 
-    expect(view.get('[data-test="result-success"]').text()).toContain('已存入公共图库')
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
+    expect(view.find('[data-test="save-panel"]').exists()).toBe(true)
+    expect(view.get('[data-test="save-target"]').text()).toContain('公共图库')
+    expect(view.get('[data-test="save-target"]').text()).toContain('Demo 私人空间')
+    expect(view.get('[data-test="result-success"]').text()).not.toContain('已存入公共图库')
+    expect(view.find('[data-test="picture-link"]').exists()).toBe(false)
     expect(aiApi.getTask).toHaveBeenCalledTimes(1)
 
     await vi.advanceTimersByTimeAsync(6000)
@@ -168,24 +212,97 @@ describe('AiGenerateView generation', () => {
 
     const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as AiHistoryItem[]
     expect(stored[0].status).toBe(2)
-    expect(stored[0].pictureId).toBe('p01')
+    expect(stored[0].pictureId).toBeUndefined()
   })
 
-  it('keeps the previous result visible while a new task is created and generating', async () => {
-    let resolveRegenerate!: (taskId: string) => void
-    vi.mocked(aiApi.getTask)
-      .mockResolvedValueOnce(
-        taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg', pictureId: 'p01' })
-      )
-      .mockResolvedValue(
-        taskStatus('t2', 2, { imageUrl: '/mock/pictures/p02.jpg', pictureId: 'p02' })
-      )
+  it('saves a generated image to the public gallery', async () => {
+    vi.mocked(aiApi.getTask).mockResolvedValue(
+      taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg' })
+    )
     const view = await mountView()
 
     await submitPrompt(view, '黄昏天台')
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
+
+    await view.get('[data-test="save-result"]').trigger('click')
+    await flushPromises()
+
+    expect(aiApi.save).toHaveBeenCalledWith('t1', undefined)
+    expect(view.get('[data-test="result-saved"]').text()).toContain('已保存到公共图库')
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
+
+    const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as AiHistoryItem[]
+    expect(stored[0].pictureId).toBe('p-ai-t1')
+    expect(stored[0].savedReviewStatus).toBe(1)
+  })
+
+  it('saves a generated image to the selected space', async () => {
+    vi.mocked(aiApi.getTask).mockResolvedValue(
+      taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg' })
+    )
+    vi.mocked(aiApi.save).mockResolvedValue({
+      ...savedPicture,
+      spaceId: 's01',
+      reviewStatus: 0
+    })
+    const view = await mountView()
+
+    await submitPrompt(view, '黄昏天台')
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+
+    await view.get('[data-test="save-target"]').setValue('s01')
+    await view.get('[data-test="save-result"]').trigger('click')
+    await flushPromises()
+
+    expect(aiApi.save).toHaveBeenCalledWith('t1', 's01')
+    expect(view.get('[data-test="result-saved"]').text()).toContain('已保存到「Demo 私人空间」')
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
+  })
+
+  it('discards a generated image after confirmation', async () => {
+    vi.mocked(aiApi.getTask).mockResolvedValue(
+      taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg' })
+    )
+    const view = await mountView()
+
+    await submitPrompt(view, '黄昏天台')
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+
+    await view.get('[data-test="discard-result"]').trigger('click')
+    await flushPromises()
+
+    expect(view.find('[data-test="confirm"]').exists()).toBe(true)
+    expect(aiApi.discard).not.toHaveBeenCalled()
+
+    await view.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(aiApi.discard).toHaveBeenCalledWith('t1')
+    expect(view.get('[data-test="result-discarded"]').text()).toContain('已放弃保存')
+    expect(view.find('[data-test="picture-link"]').exists()).toBe(false)
+
+    const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as AiHistoryItem[]
+    expect(stored[0].status).toBe(4)
+    expect(stored[0].pictureId).toBeUndefined()
+  })
+
+  it('keeps the previous saved result visible while a new task is created and generating', async () => {
+    let resolveRegenerate!: (taskId: string) => void
+    vi.mocked(aiApi.getTask)
+      .mockResolvedValueOnce(taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg' }))
+      .mockResolvedValue(taskStatus('t2', 2, { imageUrl: '/mock/pictures/p02.jpg' }))
+    const view = await mountView()
+
+    await submitPrompt(view, '黄昏天台')
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+
+    await view.get('[data-test="save-result"]').trigger('click')
+    await flushPromises()
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
 
     vi.mocked(aiApi.generate).mockImplementationOnce(
       () =>
@@ -198,21 +315,20 @@ describe('AiGenerateView generation', () => {
 
     // 创建请求进行中：上一次的成功结果仍可见。
     expect(view.find('[data-test="result-submitting"]').exists()).toBe(true)
-    expect(view.get('[data-test="result-success"]').text()).toContain('已存入公共图库')
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
+    expect(view.get('[data-test="result-saved"]').text()).toContain('已保存')
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
 
     resolveRegenerate('t2')
     await flushPromises()
 
     // 新任务生成中：继续显示上一次结果，直到新任务到达终态。
     expect(view.find('[data-test="generating"]').exists()).toBe(true)
-    expect(view.get('[data-test="result-success"]').text()).toContain('已存入公共图库')
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p01')
+    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
 
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
 
-    expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p02')
+    expect(view.find('[data-test="save-panel"]').exists()).toBe(true)
     expect(view.get('[data-test="result-image"]').attributes('src')).toBe(
       '/mock/pictures/p02.jpg'
     )
@@ -253,20 +369,6 @@ describe('AiGenerateView generation', () => {
 
     expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p09')
     expect(aiApi.getTask).not.toHaveBeenCalled()
-  })
-
-  it('shows a still-storing note when success has no picture id', async () => {
-    vi.mocked(aiApi.getTask).mockResolvedValue(
-      taskStatus('t1', 2, { imageUrl: '/mock/pictures/p01.jpg' })
-    )
-    const view = await mountView()
-
-    await submitPrompt(view, '黄昏天台')
-    await vi.advanceTimersByTimeAsync(3000)
-    await flushPromises()
-
-    expect(view.get('[data-test="storing-note"]').text()).toContain('仍在入库')
-    expect(view.find('[data-test="picture-link"]').exists()).toBe(false)
   })
 
   it('shows the failure message and retries with the same parameters', async () => {

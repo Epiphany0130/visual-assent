@@ -42,7 +42,7 @@ public class AiGenerateTask {
     private String modelParams;
 
     /**
-     * 任务状态：0-待生成; 1-生成中; 2-成功; 3-失败
+     * 任务状态：0-待生成; 1-生成中; 2-成功; 3-失败; 4-已放弃保存
      */
     private Integer status;
 

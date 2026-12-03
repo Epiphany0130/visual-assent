@@ -1,5 +1,6 @@
 import { request } from './client'
-import type { AiGenerateRequest, AiTaskStatus } from './types'
+import { normalizePicture } from './normalize'
+import type { AiGenerateRequest, AiTaskStatus, PictureVO } from './types'
 
 /** 后端任务字段为 Long；前端统一保持字符串 ID。 */
 interface RawAiTaskStatus extends Omit<AiTaskStatus, 'taskId' | 'pictureId'> {
@@ -40,5 +41,23 @@ export const aiApi = {
       method: 'get'
     })
     return normalizeTask(raw)
+  },
+
+  /** 把生成结果保存到公共图库或指定空间；`spaceId` 为空表示公共图库。 */
+  async save(taskId: string, spaceId?: string): Promise<PictureVO> {
+    const picture = await request<PictureVO>({
+      url: `/ai/generate/task/${taskId}/save`,
+      method: 'post',
+      data: spaceId ? { spaceId } : {}
+    })
+    return normalizePicture(picture)
+  },
+
+  /** 放弃保存并清理临时图片。 */
+  discard(taskId: string): Promise<boolean> {
+    return request<boolean>({
+      url: `/ai/generate/task/${taskId}/discard`,
+      method: 'post'
+    })
   }
 }

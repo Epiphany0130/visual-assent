@@ -4,11 +4,13 @@ import com.guyuqi.backend.common.BaseResponse;
 import com.guyuqi.backend.common.ResultUtils;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.ThrowUtils;
+import com.guyuqi.backend.model.dto.ai.AiGenerateSaveRequest;
 import com.guyuqi.backend.model.dto.ai.ImageGenerateRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
 import com.guyuqi.backend.model.entity.User;
+import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.service.AiGenerateService;
 import com.guyuqi.backend.service.UserService;
 import jakarta.annotation.Resource;
@@ -82,5 +84,40 @@ public class AiGenerateController {
         ThrowUtils.throwIf(taskId == null || taskId <= 0, ErrorCode.PARAMS_ERROR, "taskId 无效");
         TaskStatusResponse result = aiGenerateService.queryTaskStatus(taskId);
         return ResultUtils.success(result);
+    }
+
+    /**
+     * 把生成结果保存到公共图库或指定空间。
+     *
+     * @param taskId              任务 id
+     * @param aiGenerateSaveRequest 保存参数；spaceId 为空表示公共图库
+     * @param request             HTTP 请求
+     * @return 入库后的图片
+     */
+    @PostMapping("/task/{taskId}/save")
+    public BaseResponse<PictureVO> saveGeneratedPicture(
+            @PathVariable Long taskId,
+            @RequestBody(required = false) AiGenerateSaveRequest aiGenerateSaveRequest,
+            HttpServletRequest request) {
+        ThrowUtils.throwIf(taskId == null || taskId <= 0, ErrorCode.PARAMS_ERROR, "taskId 无效");
+        User loginUser = userService.getLoginUser(request);
+        Long spaceId = aiGenerateSaveRequest == null ? null : aiGenerateSaveRequest.getSpaceId();
+        String picName = aiGenerateSaveRequest == null ? null : aiGenerateSaveRequest.getPicName();
+        return ResultUtils.success(aiGenerateService.saveGeneratedPicture(taskId, spaceId, picName, loginUser));
+    }
+
+    /**
+     * 放弃保存生成结果。
+     *
+     * @param taskId  任务 id
+     * @param request HTTP 请求
+     * @return 是否成功
+     */
+    @PostMapping("/task/{taskId}/discard")
+    public BaseResponse<Boolean> discardGeneratedPicture(@PathVariable Long taskId,
+                                                         HttpServletRequest request) {
+        ThrowUtils.throwIf(taskId == null || taskId <= 0, ErrorCode.PARAMS_ERROR, "taskId 无效");
+        User loginUser = userService.getLoginUser(request);
+        return ResultUtils.success(aiGenerateService.discardGeneratedPicture(taskId, loginUser));
     }
 }

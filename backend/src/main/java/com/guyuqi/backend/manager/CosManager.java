@@ -147,6 +147,31 @@ public class CosManager {
     }
 
     /**
+     * 删除 AI 生图产生的原图、WebP 压缩图和缩略图。
+     *
+     * <p>上传模板会同时生成 {@code key.webp} 与 {@code key_thumbnail.png}，
+     * 但任务表只保存压缩图 URL；这里按命名规则一并清理。</p>
+     *
+     * @param imageUrl 图片完整 URL
+     */
+    public void deleteAiGeneratedImage(String imageUrl) {
+        if (StrUtil.isBlank(imageUrl)) {
+            return;
+        }
+        String host = StrUtil.removeSuffix(cosClientConfig.getHost(), "/");
+        if (!imageUrl.startsWith(host + "/")) {
+            log.warn("跳过非当前对象存储的图片清理: {}", imageUrl);
+            return;
+        }
+        String key = StrUtil.subBefore(imageUrl.substring(host.length() + 1), "?", false);
+        String mainName = FileUtil.mainName(key);
+        deleteObject(key);
+        deleteObject(mainName + ".png");
+        deleteObject(mainName + "_thumbnail.png");
+        deleteObject(mainName + "_thumbnail.webp");
+    }
+
+    /**
      * 上传临时搜图文件到 COS（不做图片处理，不存数据库）
      *
      * @param key  唯一键（含目录）

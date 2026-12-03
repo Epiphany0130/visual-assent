@@ -55,6 +55,12 @@ describe('aiHistory', () => {
     expect(next.some((entry) => entry.taskId === 't19')).toBe(false)
   })
 
+  it('accepts a discarded task status in stored history', () => {
+    saveHistory([item('t1', { status: 4 })])
+
+    expect(loadHistory()[0]?.status).toBe(4)
+  })
+
   it('clears the stored history', () => {
     saveHistory([item('t1')])
 
