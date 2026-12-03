@@ -61,6 +61,16 @@ const reviewMessage = ref('')
 const reviewSubmitting = ref(false)
 const reviewError = ref('')
 
+const selectedIds = ref<string[]>([])
+const allSelected = computed(
+  () => pictures.value.length > 0 && pictures.value.every((picture) => selectedIds.value.includes(picture.id))
+)
+const batchReviewOpen = ref(false)
+const batchReviewStatus = ref<PictureReviewStatus>(1)
+const batchReviewMessage = ref('')
+const batchReviewSubmitting = ref(false)
+const batchReviewError = ref('')
+
 const batchOpen = ref(false)
 const batchSearchText = ref('')
 const batchCount = ref(5)
@@ -119,6 +129,7 @@ function formatDimensions(picture: PictureVO): string {
 }
 
 async function load(): Promise<void> {
+  selectedIds.value = []
   loading.value = true
   error.value = null
   try {
@@ -247,6 +258,45 @@ async function submitReview(): Promise<void> {
     reviewError.value = toMessage(cause, '审核失败，请稍后重试')
   } finally {
     reviewSubmitting.value = false
+  }
+}
+
+function toggleSelectAll(): void {
+  selectedIds.value = allSelected.value ? [] : pictures.value.map((picture) => picture.id)
+}
+
+function openBatchReview(status: PictureReviewStatus): void {
+  if (!selectedIds.value.length) return
+  batchReviewStatus.value = status
+  batchReviewMessage.value = ''
+  batchReviewError.value = ''
+  batchReviewOpen.value = true
+}
+
+async function submitBatchReview(): Promise<void> {
+  const ids = [...selectedIds.value]
+  if (!ids.length || batchReviewSubmitting.value) return
+  const message = batchReviewMessage.value.trim()
+  if (batchReviewStatus.value === 2 && !message) {
+    batchReviewError.value = '批量拒绝时必须填写审核意见'
+    return
+  }
+  batchReviewSubmitting.value = true
+  batchReviewError.value = ''
+  try {
+    const count = await pictureApi.batchReview({
+      ids,
+      reviewStatus: batchReviewStatus.value,
+      reviewMessage: message || undefined
+    })
+    successMessage.value = `已批量${batchReviewStatus.value === 1 ? '通过' : '拒绝'} ${count} 张图片`
+    batchReviewOpen.value = false
+    selectedIds.value = []
+    await load()
+  } catch (cause) {
+    batchReviewError.value = toMessage(cause, '批量审核失败，请稍后重试')
+  } finally {
+    batchReviewSubmitting.value = false
   }
 }
 
@@ -488,6 +538,40 @@ watch(
       {{ successMessage }}
     </p>
 
+    <div
+      v-if="selectedIds.length"
+      class="picture-batch-bar"
+      data-test="picture-batch-bar"
+    >
+      <span class="picture-batch-bar__count">已选 {{ selectedIds.length }} 张</span>
+      <div class="picture-batch-bar__actions">
+        <button
+          type="button"
+          class="admin-btn admin-btn--primary"
+          data-test="batch-approve"
+          @click="openBatchReview(1)"
+        >
+          批量通过
+        </button>
+        <button
+          type="button"
+          class="admin-btn admin-btn--danger"
+          data-test="batch-reject"
+          @click="openBatchReview(2)"
+        >
+          批量拒绝
+        </button>
+        <button
+          type="button"
+          class="admin-btn"
+          data-test="batch-clear"
+          @click="selectedIds = []"
+        >
+          取消选择
+        </button>
+      </div>
+    </div>
+
     <AppSkeleton
       v-if="loading"
       variant="list"
@@ -515,6 +599,16 @@ watch(
       <table class="admin-table">
         <thead>
           <tr>
+            <th class="picture-select-cell">
+              <input
+                type="checkbox"
+                data-test="picture-select-all"
+                aria-label="全选本页图片"
+                :checked="allSelected"
+                :disabled="!pictures.length"
+                @change="toggleSelectAll"
+              >
+            </th>
             <th>预览</th>
             <th>名称</th>
             <th>分类</th>
@@ -530,6 +624,15 @@ watch(
             :key="picture.id"
             :data-test="`picture-row-${picture.id}`"
           >
+            <td class="picture-select-cell">
+              <input
+                v-model="selectedIds"
+                type="checkbox"
+                :value="picture.id"
+                :data-test="`picture-select-${picture.id}`"
+                :aria-label="`选择图片：${picture.name}`"
+              >
+            </td>
             <td>
               <img
                 class="picture-thumb"
@@ -909,6 +1012,89 @@ watch(
               :disabled="reviewSubmitting"
             >
               {{ reviewSubmitting ? '提交中…' : '提交审核' }}
+            </button>
+          </footer>
+        </form>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="batchReviewOpen"
+        class="picture-dialog"
+        data-test="batch-review-dialog"
+      >
+        <div
+          class="picture-dialog__overlay"
+          @click="batchReviewOpen = false"
+        />
+        <form
+          class="picture-dialog__panel"
+          data-test="batch-review-form"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="`批量${batchReviewStatus === 1 ? '通过' : '拒绝'}图片`"
+          @submit.prevent="submitBatchReview"
+        >
+          <header class="picture-dialog__head">
+            <div>
+              <p class="eyebrow">
+                BATCH REVIEW
+              </p>
+              <h2 class="picture-dialog__title">
+                批量{{ batchReviewStatus === 1 ? '通过' : '拒绝' }}图片
+              </h2>
+            </div>
+            <button
+              type="button"
+              class="picture-dialog__close"
+              aria-label="关闭批量审核"
+              :disabled="batchReviewSubmitting"
+              @click="batchReviewOpen = false"
+            >
+              ×
+            </button>
+          </header>
+
+          <p class="picture-dialog__hint">
+            已选 {{ selectedIds.length }} 张图片<span v-if="batchReviewStatus === 2">，拒绝意见会应用到所有选中图片。</span>
+          </p>
+
+          <label class="admin-field">
+            <span>审核意见{{ batchReviewStatus === 2 ? '（必填）' : '（可选）' }}</span>
+            <textarea
+              v-model="batchReviewMessage"
+              data-test="batch-review-message"
+              rows="3"
+              :disabled="batchReviewSubmitting"
+            />
+          </label>
+
+          <p
+            v-if="batchReviewError"
+            class="picture-dialog__error"
+            role="alert"
+            data-test="batch-review-error"
+          >
+            {{ batchReviewError }}
+          </p>
+
+          <footer class="picture-dialog__actions">
+            <button
+              type="button"
+              class="admin-btn"
+              :disabled="batchReviewSubmitting"
+              @click="batchReviewOpen = false"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              class="admin-btn admin-btn--primary"
+              data-test="batch-review-submit"
+              :disabled="batchReviewSubmitting"
+            >
+              {{ batchReviewSubmitting ? '提交中…' : '提交审核' }}
             </button>
           </footer>
         </form>
@@ -1343,5 +1529,42 @@ watch(
   color: var(--haze);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.picture-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--volt) 8%, var(--charcoal));
+  border: 1px solid color-mix(in srgb, var(--volt) 40%, transparent);
+  border-radius: var(--radius-card);
+}
+
+.picture-batch-bar__count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--volt);
+}
+
+.picture-batch-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.picture-select-cell {
+  width: 36px;
+  text-align: center;
+}
+
+.picture-select-cell input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--volt);
 }
 </style>

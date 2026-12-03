@@ -1197,3 +1197,49 @@ describe('mock picture ai review', () => {
     }
   })
 })
+
+describe('mock picture batch review', () => {
+  async function loginAdmin(): Promise<void> {
+    await fetch('http://localhost/api/user/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userAccount: 'admin', userPassword: '12345678' })
+    })
+  }
+
+  async function post(path: string, body: unknown): Promise<any> {
+    const res = await fetch(`http://localhost${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return res.json()
+  }
+
+  it('approves multiple pictures in one request', async () => {
+    await loginAdmin()
+
+    const body = await post('/api/picture/review/batch', {
+      ids: ['p11', 'p16'],
+      reviewStatus: 1
+    })
+
+    expect(body.code).toBe(0)
+    expect(body.data).toBe(2)
+    expect(mockPictures.find((picture) => picture.id === 'p11')?.reviewStatus).toBe(1)
+    expect(mockPictures.find((picture) => picture.id === 'p16')?.reviewStatus).toBe(1)
+  })
+
+  it('requires a message when batch rejecting', async () => {
+    await loginAdmin()
+
+    const body = await post('/api/picture/review/batch', {
+      ids: ['p21'],
+      reviewStatus: 2
+    })
+
+    expect(body.code).toBe(40000)
+    expect(body.message).toContain('审核意见')
+    expect(mockPictures.find((picture) => picture.id === 'p21')?.reviewStatus).toBe(0)
+  })
+})

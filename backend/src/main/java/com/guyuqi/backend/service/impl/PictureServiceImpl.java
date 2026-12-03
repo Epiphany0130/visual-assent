@@ -24,6 +24,7 @@ import com.guyuqi.backend.manager.upload.UrlPictureUpload;
 import com.guyuqi.backend.model.dto.file.UploadPictureResult;
 import com.guyuqi.backend.model.dto.picture.PictureBatchUploadRequest;
 import com.guyuqi.backend.model.dto.picture.PictureQueryRequest;
+import com.guyuqi.backend.model.dto.picture.PictureReviewBatchRequest;
 import com.guyuqi.backend.model.dto.picture.PictureReviewRequest;
 import com.guyuqi.backend.model.dto.picture.PictureUploadByBatchRequest;
 import com.guyuqi.backend.model.dto.picture.PictureUploadRequest;
@@ -469,6 +470,53 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         logAddRequest.setTargetName(oldPicture.getName());
         logAddRequest.setStatus(1);
         logService.addLog(logAddRequest);
+    }
+
+    @Override
+    public int doPictureReviewBatch(PictureReviewBatchRequest request, User loginUser) {
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        List<Long> ids = request.getIds();
+        ThrowUtils.throwIf(CollUtil.isEmpty(ids), ErrorCode.PARAMS_ERROR, "请选择要审核的图片");
+        ThrowUtils.throwIf(ids.size() > 100, ErrorCode.PARAMS_ERROR, "单次最多审核 100 张图片");
+        ThrowUtils.throwIf(ids.stream().anyMatch(id -> id == null || id <= 0), ErrorCode.PARAMS_ERROR);
+
+        Integer reviewStatus = request.getReviewStatus();
+        PictureReviewStatusEnum reviewStatusEnum = PictureReviewStatusEnum.getEnumByValue(reviewStatus);
+        ThrowUtils.throwIf(reviewStatusEnum == null
+                        || PictureReviewStatusEnum.REVIEWING.equals(reviewStatusEnum),
+                ErrorCode.PARAMS_ERROR, "审核状态不合法");
+        String reviewMessage = StrUtil.subPre(StrUtil.trimToEmpty(request.getReviewMessage()), 500);
+        if (PictureReviewStatusEnum.REJECT.equals(reviewStatusEnum)) {
+            ThrowUtils.throwIf(StrUtil.isBlank(reviewMessage),
+                    ErrorCode.PARAMS_ERROR, "批量拒绝时必须填写审核意见");
+        }
+        if (StrUtil.isBlank(reviewMessage)) {
+            reviewMessage = "管理员审核通过";
+        }
+
+        List<Long> distinctIds = new ArrayList<>(new LinkedHashSet<>(ids));
+        List<Picture> pictures = this.listByIds(distinctIds);
+        ThrowUtils.throwIf(pictures.size() != distinctIds.size(), ErrorCode.NOT_FOUND_ERROR, "部分图片不存在");
+
+        Date now = new Date();
+        for (Picture picture : pictures) {
+            picture.setReviewStatus(reviewStatus);
+            picture.setReviewMessage(reviewMessage);
+            picture.setReviewerId(loginUser.getId());
+            picture.setReviewTime(now);
+        }
+        boolean result = this.updateBatchById(pictures);
+        ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "批量审核失败");
+
+        LogAddRequest logAddRequest = new LogAddRequest();
+        logAddRequest.setUserId(loginUser.getId());
+        logAddRequest.setUserName(loginUser.getUserName());
+        logAddRequest.setOperationType(reviewStatusEnum == PictureReviewStatusEnum.PASS ? "approve" : "reject");
+        logAddRequest.setTargetType("picture");
+        logAddRequest.setTargetName("批量审核 " + pictures.size() + " 张图片");
+        logAddRequest.setStatus(1);
+        logService.addLog(logAddRequest);
+        return pictures.size();
     }
 
     /**

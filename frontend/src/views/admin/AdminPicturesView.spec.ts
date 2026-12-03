@@ -13,6 +13,7 @@ vi.mock('@/api/pictures', () => ({
     remove: vi.fn(),
     update: vi.fn(),
     review: vi.fn(),
+    batchReview: vi.fn(),
     batchFetch: vi.fn()
   }
 }))
@@ -84,6 +85,7 @@ beforeEach(() => {
   vi.mocked(pictureApi.remove).mockResolvedValue(true)
   vi.mocked(pictureApi.update).mockResolvedValue(true)
   vi.mocked(pictureApi.review).mockResolvedValue(true)
+  vi.mocked(pictureApi.batchReview).mockResolvedValue(1)
   vi.mocked(pictureApi.batchFetch).mockResolvedValue(5)
 })
 
@@ -210,6 +212,57 @@ describe('AdminPicturesView', () => {
       reviewStatus: 2,
       reviewMessage: '包含违规内容'
     })
+  })
+
+  it('batch approves the selected pictures', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-test="picture-select-p06"]').setValue(true)
+    expect(wrapper.get('[data-test="picture-batch-bar"]').text()).toContain('已选 1 张')
+
+    await wrapper.get('[data-test="batch-approve"]').trigger('click')
+    await wrapper.get('[data-test="batch-review-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(pictureApi.batchReview).toHaveBeenCalledWith({
+      ids: ['p06'],
+      reviewStatus: 1,
+      reviewMessage: undefined
+    })
+    expect(wrapper.get('[data-test="picture-success"]').text()).toContain('批量通过 1 张')
+    expect(wrapper.find('[data-test="picture-batch-bar"]').exists()).toBe(false)
+  })
+
+  it('requires a message before batch rejecting pictures', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-test="picture-select-p06"]').setValue(true)
+    await wrapper.get('[data-test="batch-reject"]').trigger('click')
+    await wrapper.get('[data-test="batch-review-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(pictureApi.batchReview).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="batch-review-error"]').text()).toContain('批量拒绝')
+
+    await wrapper.get('[data-test="batch-review-message"]').setValue('包含违规内容')
+    await wrapper.get('[data-test="batch-review-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(pictureApi.batchReview).toHaveBeenCalledWith({
+      ids: ['p06'],
+      reviewStatus: 2,
+      reviewMessage: '包含违规内容'
+    })
+  })
+
+  it('selects and clears all pictures on the current page', async () => {
+    const wrapper = await mountView()
+
+    await wrapper.get('[data-test="picture-select-all"]').setValue(true)
+    expect(wrapper.get('[data-test="picture-batch-bar"]').text()).toContain('已选 2 张')
+
+    await wrapper.get('[data-test="picture-select-all"]').setValue(false)
+    expect(wrapper.find('[data-test="picture-batch-bar"]').exists()).toBe(false)
   })
 
   it('batch fetches pictures, reports the count and refreshes the list', async () => {

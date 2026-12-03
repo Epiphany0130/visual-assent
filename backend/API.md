@@ -454,6 +454,21 @@
 
 ---
 
+### `POST /picture/review/batch` 👑
+
+管理员批量审核图片（单次最多 100 张）。
+
+**请求体：**
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| ids | Long[] | ✅ | 图片 id 列表 |
+| reviewStatus | Integer | ✅ | 1-通过 2-拒绝 |
+| reviewMessage | String | | 审核意见；批量拒绝时必填 |
+
+**响应 `data`：** 成功处理的图片数 `Integer`。
+
+---
+
 ### `POST /picture/search/image` 🔑
 
 以图搜图（上传文件），返回公共图库中相似的已审核图片。需要登录。

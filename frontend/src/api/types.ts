@@ -184,6 +184,13 @@ export interface PictureReviewRequest {
   reviewMessage?: string
 }
 
+/** 管理员批量审核；拒绝时 `reviewMessage` 必填。 */
+export interface PictureReviewBatchRequest {
+  ids: string[]
+  reviewStatus: PictureReviewStatus
+  reviewMessage?: string
+}
+
 /** 按关键词批量抓取图片；`count` 上限 20。 */
 export interface PictureBatchFetchRequest {
   searchText: string

@@ -482,6 +482,21 @@ public class PictureController {
     }
 
     /**
+     * 批量审核图片（仅管理员可用）。
+     *
+     * @param request 批量审核请求
+     * @param httpRequest HTTP 请求
+     * @return 成功处理的图片数
+     */
+    @PostMapping("/review/batch")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<Integer> doPictureReviewBatch(@RequestBody PictureReviewBatchRequest request,
+                                                      HttpServletRequest httpRequest) {
+        User loginUser = userService.getLoginUser(httpRequest);
+        return ResultUtils.success(pictureService.doPictureReviewBatch(request, loginUser));
+    }
+
+    /**
      * 上传图片以图搜图（临时文件，不入库）
      *
      * <p>需要登录：该接口会触发 COS 智能检索和图片存储，不适合完全公开。</p>

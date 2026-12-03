@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guyuqi.backend.model.dto.picture.PictureBatchUploadRequest;
 import com.guyuqi.backend.model.dto.picture.PictureQueryRequest;
+import com.guyuqi.backend.model.dto.picture.PictureReviewBatchRequest;
 import com.guyuqi.backend.model.dto.picture.PictureReviewRequest;
 import com.guyuqi.backend.model.dto.picture.PictureUploadByBatchRequest;
 import com.guyuqi.backend.model.dto.picture.PictureUploadRequest;
@@ -84,6 +85,15 @@ public interface PictureService extends IService<Picture> {
      * @param loginUser            登录用户信息
      */
     void doPictureReview(PictureReviewRequest pictureReviewRequest, User loginUser);
+
+    /**
+     * 批量审核图片。
+     *
+     * @param request   批量审核请求
+     * @param loginUser 管理员
+     * @return 成功处理的图片数
+     */
+    int doPictureReviewBatch(PictureReviewBatchRequest request, User loginUser);
 
     /**
      * 补充审核参数

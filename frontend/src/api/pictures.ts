@@ -8,6 +8,7 @@ import type {
   PictureBatchUploadRequest,
   PictureEditRequest,
   PictureQueryRequest,
+  PictureReviewBatchRequest,
   PictureReviewRequest,
   PictureReviewStats,
   PictureUploadFileRequest,
@@ -69,6 +70,11 @@ export const pictureApi = {
   /** 管理后台审核统计：待审核数、AI 标记数。 */
   reviewStats(): Promise<PictureReviewStats> {
     return request<PictureReviewStats>({ url: '/picture/review/stats', method: 'get' })
+  },
+
+  /** 管理员批量审核：`reviewStatus` 1 通过、2 拒绝。 */
+  batchReview(payload: PictureReviewBatchRequest): Promise<number> {
+    return request<number>({ url: '/picture/review/batch', method: 'post', data: payload })
   },
 
   /** 按搜索词批量抓取图片，返回本次抓取数量。 */

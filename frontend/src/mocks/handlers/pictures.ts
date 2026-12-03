@@ -6,6 +6,7 @@ import type {
   PictureBatchFetchRequest,
   PictureEditRequest,
   PictureQueryRequest,
+  PictureReviewBatchRequest,
   PictureReviewRequest,
   PictureVO,
   SpaceVO
@@ -344,6 +345,31 @@ export const pictureHandlers = [
         picture.reviewMessage?.startsWith('AI 审核标记')
       ).length
     })
+  }),
+
+  http.post('*/api/picture/review/batch', async ({ request }) => {
+    if (!adminSession()) return fail(40100, '无权限')
+    const body = (await request.json()) as PictureReviewBatchRequest
+    if (!Array.isArray(body.ids) || body.ids.length === 0) {
+      return fail(40000, '请选择要审核的图片')
+    }
+    if (body.reviewStatus !== 1 && body.reviewStatus !== 2) {
+      return fail(40000, '审核状态不合法')
+    }
+    const message = body.reviewMessage?.trim()
+    if (body.reviewStatus === 2 && !message) {
+      return fail(40000, '批量拒绝时必须填写审核意见')
+    }
+    const targets = body.ids.map((id) => mockPictures.find((picture) => picture.id === id))
+    if (targets.some((picture) => !picture)) return fail(40400, '部分图片不存在')
+    const reviewMessage = message || '管理员审核通过'
+    for (const picture of targets) {
+      picture!.reviewStatus = body.reviewStatus
+      picture!.reviewMessage = reviewMessage
+      picture!.editTime = new Date().toISOString()
+      picture!.updateTime = picture!.editTime
+    }
+    return ok(targets.length)
   }),
 
   http.post('*/api/picture/review', async ({ request }) => {
