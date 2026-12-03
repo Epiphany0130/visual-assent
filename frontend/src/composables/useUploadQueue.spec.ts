@@ -130,3 +130,33 @@ describe('useUploadQueue', () => {
     expect(queue.items.value).toHaveLength(0)
   })
 })
+
+describe('useUploadQueue results', () => {
+  it('stores the upload result and notifies the success callback', async () => {
+    const onUploaded = vi.fn()
+    const upload = vi.fn(() => Promise.resolve({ id: 'p1' }))
+    const queue = useUploadQueue({ upload, onUploaded })
+
+    queue.enqueue([makeFile('one.png')])
+    await queue.run()
+
+    expect(queue.items.value[0]?.result).toEqual({ id: 'p1' })
+    expect(onUploaded).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'success', result: { id: 'p1' } }),
+      { id: 'p1' }
+    )
+  })
+
+  it('does not call the success callback when the upload fails', async () => {
+    const onUploaded = vi.fn()
+    const upload = vi.fn(() => Promise.reject(new Error('上传失败')))
+    const queue = useUploadQueue({ upload, onUploaded })
+
+    queue.enqueue([makeFile('bad.png')])
+    await queue.run()
+
+    expect(queue.items.value[0]?.status).toBe('error')
+    expect(queue.items.value[0]?.result).toBeUndefined()
+    expect(onUploaded).not.toHaveBeenCalled()
+  })
+})

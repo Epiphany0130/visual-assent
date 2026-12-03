@@ -2,22 +2,24 @@ import { ref, type Ref } from 'vue'
 
 export type UploadStatus = 'waiting' | 'uploading' | 'success' | 'error'
 
-export interface UploadQueueItem {
+export interface UploadQueueItem<T = unknown> {
   id: string
   file: File
   name: string
   status: UploadStatus
   error?: string
+  result?: T
 }
 
-export interface UseUploadQueueOptions {
-  upload: (file: File) => Promise<unknown>
+export interface UseUploadQueueOptions<T = unknown> {
+  upload: (file: File) => Promise<T>
+  onUploaded?: (item: UploadQueueItem<T>, result: T) => void
   concurrency?: number
   limitBytes?: number
 }
 
-export interface UploadQueue {
-  items: Ref<UploadQueueItem[]>
+export interface UploadQueue<T = unknown> {
+  items: Ref<UploadQueueItem<T>[]>
   running: Ref<boolean>
   enqueue: (files: File[]) => void
   run: () => Promise<void>
@@ -47,10 +49,10 @@ function messageOf(cause: unknown): string {
  * 并发上传队列：先入队，再按 `concurrency` 个 worker 从共享游标取任务。
  * 单个文件失败只影响自身，其余文件继续上传。
  */
-export function useUploadQueue(options: UseUploadQueueOptions): UploadQueue {
+export function useUploadQueue<T = unknown>(options: UseUploadQueueOptions<T>): UploadQueue<T> {
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
   const limitBytes = options.limitBytes ?? DEFAULT_LIMIT_BYTES
-  const items = ref<UploadQueueItem[]>([])
+  const items = ref<UploadQueueItem<T>[]>([])
   const running = ref(false)
 
   let sequence = 0
@@ -58,7 +60,7 @@ export function useUploadQueue(options: UseUploadQueueOptions): UploadQueue {
 
   function enqueue(files: File[]): void {
     const next = files.map((file) => {
-      const item: UploadQueueItem = {
+      const item: UploadQueueItem<T> = {
         id: `upload-${++sequence}`,
         file,
         name: file.name,
@@ -88,10 +90,17 @@ export function useUploadQueue(options: UseUploadQueueOptions): UploadQueue {
         if (!item || token !== runToken) return
         item.status = 'uploading'
         item.error = undefined
+        item.result = undefined
         try {
-          await options.upload(item.file)
+          const result = await options.upload(item.file)
           if (token !== runToken) return
+          item.result = result
           item.status = 'success'
+          try {
+            options.onUploaded?.(item, result)
+          } catch {
+            // 回调只负责派生 UI 状态，不能打断其余文件的上传。
+          }
         } catch (cause) {
           if (token !== runToken) return
           item.status = 'error'
