@@ -405,3 +405,15 @@ it('uses AI only for the AI button and switches back to keyword search', async (
   expect(pictureApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ searchText: '冷色建筑横图' }))
   vi.mocked(curationApi.search).mockRestore()
 })
+
+it('does not report zero AI matches when the search request fails', async () => {
+  const { curationApi } = await import('@/api/curation')
+  const search = vi.spyOn(curationApi, 'search').mockRejectedValueOnce(new Error('AI 搜索服务暂时不可用'))
+  try {
+    const { wrapper } = await mountSettledGallery('/gallery?q=猫&ai=1')
+    expect(wrapper.text()).toContain('AI 搜索服务暂时不可用')
+    expect(wrapper.find('[data-test="gallery-count"]').exists()).toBe(false)
+  } finally {
+    search.mockRestore()
+  }
+})

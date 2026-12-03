@@ -334,7 +334,7 @@ onMounted(() => {
       class="gallery__results"
     >
       <p
-        v-if="!loading"
+        v-if="!loading && !error"
         class="gallery__count"
         data-test="gallery-count"
         role="status"
