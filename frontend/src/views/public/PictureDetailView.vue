@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { curationApi } from '@/api/curation'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
@@ -22,7 +23,7 @@ import {
   transferStatusText
 } from '@/utils/transferStatus'
 
-type ActionKind = 'download' | 'share'
+type ActionKind = 'download' | 'share' | 'collect'
 
 const route = useRoute()
 
@@ -64,6 +65,23 @@ const canCollaborate = computed(() => {
   if (!picture.value.spaceId) return true
   return spaceType.value === 1
 })
+
+async function collectPicture() {
+  const detail = picture.value
+  if (!detail || detail.spaceId || actionPending.value) return
+  actionPending.value = 'collect'
+  actionMessage.value = ''
+  try {
+    await curationApi.collect(detail.id)
+    if (picture.value?.id === detail.id) actionMessage.value = '已添加到我的私有空间'
+  } catch (cause) {
+    if (picture.value?.id === detail.id) {
+      actionMessage.value = cause instanceof Error ? cause.message : '收藏失败，请重试'
+    }
+  } finally {
+    if (picture.value?.id === detail.id) actionPending.value = null
+  }
+}
 
 const downloadName = computed(() => {
   const detail = picture.value
@@ -363,6 +381,15 @@ watch(
             @click="handleDownload"
           >
             {{ actionPending === 'download' ? '准备下载…' : '下载原图' }}
+          </button>
+          <button
+            v-if="!picture.spaceId"
+            type="button"
+            class="detail__action"
+            :disabled="actionPending !== null"
+            @click="collectPicture"
+          >
+            {{ actionPending === 'collect' ? '正在添加…' : '加入私有空间' }}
           </button>
           <button
             type="button"

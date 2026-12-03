@@ -64,6 +64,7 @@ test('keeps a single pinned stage after leaving and returning', async ({ page })
 test('shows the live site stats from /site/stats on the archive scene', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: /每一帧/ })).toBeVisible()
   const stats = await page.evaluate(async () => (await fetch('/api/site/stats')).json())
   const read = async (selector: string) =>
     Number((await page.locator(selector).innerText()).replace(/,/g, ''))

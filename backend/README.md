@@ -118,7 +118,7 @@ mvn spring-boot:run
 
 ## 数据库
 
-共 7 张表，建表脚本位于 `backend/sql/` 目录：
+建表脚本位于 `backend/sql/` 目录。已有数据库启用策展台时，先执行 `sql/create_table_curation_board.sql`。
 
 | 表名 | 说明 |
 |------|------|
@@ -129,6 +129,7 @@ mvn spring-boot:run
 | `ai_generate_task` | AI 生图任务表 |
 | `operation_log` | 操作日志表 |
 | `picture_transfer` | 图片流转审批表 |
+| `curation_board` | 私有策展看板 |
 
 ## 联系方式
 

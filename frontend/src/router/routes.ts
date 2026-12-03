@@ -30,6 +30,15 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
         {
           path: 'gallery',
           name: 'gallery',
+          beforeEnter: to => ['q', 'category', 'tags', 'sort', 'page', 'color'].some(key => key in to.query)
+            ? { name: 'gallery-browse', query: to.query }
+            : true,
+          component: () => import('@/views/public/CurationView.vue'),
+          meta: { title: '策展台' }
+        },
+        {
+          path: 'gallery/browse',
+          name: 'gallery-browse',
           component: () => import('@/views/public/GalleryView.vue'),
           meta: { title: '图库' }
         },
@@ -69,6 +78,12 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           name: 'spaces',
           component: () => import('@/views/workspace/SpacesView.vue'),
           meta: { requiresAuth: true, title: '我的空间' }
+        },
+        {
+          path: 'boards/:id?',
+          name: 'curation-boards',
+          component: () => import('@/views/public/CurationView.vue'),
+          meta: { requiresAuth: true, title: '我的看板' }
         },
         {
           path: ':id',
