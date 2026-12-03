@@ -295,6 +295,13 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 
+/* 账户菜单在左侧栏内，面板改为左对齐，避免右对齐后溢出视口被裁切。 */
+.admin-sidebar__account :deep(.account-menu__panel),
+.workspace-sidebar__account :deep(.account-menu__panel) {
+  right: auto;
+  left: 0;
+}
+
 @media (max-width: 760px) {
   .admin-layout {
     grid-template-columns: minmax(0, 1fr);
