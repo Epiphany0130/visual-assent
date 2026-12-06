@@ -7,6 +7,7 @@ import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
+import com.guyuqi.backend.exception.ThrowUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -75,6 +76,7 @@ public class TencentImageGenerateManager {
      * @return 腾讯平台返回的任务 id
      */
     public String submitTask(String prompt, int width, int height) {
+        checkConfiguration();
         String resolution = matchResolution(width, height);
         log.info("生图尺寸映射: {}x{} -> {}", width, height, resolution);
 
@@ -117,6 +119,7 @@ public class TencentImageGenerateManager {
     }
 
     public String editImage(String imageUrl, String prompt, String ratio) {
+        checkConfiguration();
         JSONObject body = new JSONObject();
         body.set("model", "minimax-image-h3");
         body.set("prompt", prompt);
@@ -146,6 +149,11 @@ public class TencentImageGenerateManager {
             }
             return url;
         }
+    }
+
+    private void checkConfiguration() {
+        ThrowUtils.throwIf(apiKey == null || apiKey.isBlank(), ErrorCode.OPERATION_ERROR,
+                "腾讯云 TokenHub 尚未配置 API Key，请在后端设置 TENCENT_IMAGE_API_KEY。");
     }
 
     static BusinessException editFailure(int status) {

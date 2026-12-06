@@ -80,7 +80,7 @@ tencent:
   image:
     submit-url: https://tokenhub.tencentmaas.com/v1/api/image/submit
     query-url: https://tokenhub.tencentmaas.com/v1/api/image/query
-    api-key: ${TENCENT_IMAGE_API_KEY}
+    api-key: ${TENCENT_IMAGE_API_KEY:}
     model: hy-image-v3.0
 
 # 对象存储配置（需要从腾讯云获取）
