@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 import { useUserStore } from '@/stores/user'
@@ -12,10 +12,16 @@ const open = ref(false)
 const confirmingLogout = ref(false)
 const loggingOut = ref(false)
 const menuRoot = ref<HTMLElement | null>(null)
+const editingName = ref(false)
+const nameInput = ref<HTMLInputElement | null>(null)
+const nameDraft = ref('')
+const nameError = ref('')
+const savingName = ref(false)
 
 const displayName = computed(() => {
   if (store.isBanned) return '账号已封禁'
-  return store.user?.userName || store.user?.userAccount || '账户'
+  const name = store.user?.userName?.trim()
+  return name && name !== '无名' ? name : store.user?.userAccount || '账户'
 })
 const triggerLabel = computed(() => `账户菜单：${displayName.value}`)
 const initial = computed(() =>
@@ -23,11 +29,36 @@ const initial = computed(() =>
 )
 
 function toggle(): void {
-  open.value = !open.value
+  if (open.value) close()
+  else open.value = true
 }
 
 function close(): void {
   open.value = false
+  editingName.value = false
+}
+
+async function editName(): Promise<void> {
+  nameDraft.value = displayName.value === store.user?.userAccount ? '' : displayName.value
+  nameError.value = ''
+  editingName.value = true
+  await nextTick()
+  nameInput.value?.focus()
+}
+
+async function saveName(): Promise<void> {
+  if (savingName.value) return
+  savingName.value = true
+  nameError.value = ''
+  try {
+    await store.updateDisplayName(nameDraft.value.trim())
+    close()
+    menuRoot.value?.querySelector('button')?.focus()
+  } catch (cause) {
+    nameError.value = cause instanceof Error ? cause.message : '昵称保存失败，请重试'
+  } finally {
+    savingName.value = false
+  }
 }
 
 function requestLogout(): void {
@@ -132,8 +163,53 @@ watch(() => route.fullPath, close)
       <span class="account-menu__name">{{ displayName }}</span>
     </button>
 
+    <form
+      v-if="open && editingName && !store.isBanned"
+      class="account-menu__panel account-menu__name-form"
+      data-test="display-name-form"
+      @submit.prevent="saveName"
+    >
+      <label>
+        昵称
+        <input
+          ref="nameInput"
+          v-model="nameDraft"
+          type="text"
+          maxlength="64"
+          data-test="display-name-input"
+          :placeholder="store.user?.userAccount"
+          :disabled="savingName"
+        >
+      </label>
+      <p class="account-menu__notice">
+        留空时显示登录账号。
+      </p>
+      <p
+        v-if="nameError"
+        class="account-menu__notice"
+        role="alert"
+      >
+        {{ nameError }}
+      </p>
+      <button
+        type="submit"
+        class="account-menu__item"
+        :disabled="savingName"
+      >
+        {{ savingName ? '保存中…' : '保存昵称' }}
+      </button>
+      <button
+        type="button"
+        class="account-menu__item"
+        :disabled="savingName"
+        @click="editingName = false"
+      >
+        取消
+      </button>
+    </form>
+
     <div
-      v-if="open"
+      v-else-if="open"
       class="account-menu__panel"
       role="menu"
     >
@@ -146,6 +222,15 @@ watch(() => route.fullPath, close)
         </p>
       </template>
       <template v-else>
+        <button
+          type="button"
+          role="menuitem"
+          class="account-menu__item"
+          data-test="edit-display-name"
+          @click="editName"
+        >
+          修改昵称
+        </button>
         <RouterLink
           role="menuitem"
           data-test="spaces"
@@ -298,6 +383,27 @@ watch(() => route.fullPath, close)
   border: 1px solid var(--ash);
   border-radius: var(--radius-card);
   box-shadow: 0 20px 48px color-mix(in srgb, var(--night) 80%, transparent);
+}
+
+.account-menu__name-form {
+  width: min(250px, 80vw);
+  padding: 12px;
+  color: var(--bone);
+
+  label {
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  input {
+    min-width: 0;
+    padding: 8px 10px;
+    color: var(--bone);
+    background: var(--night);
+    border: 1px solid var(--ash);
+    border-radius: 6px;
+  }
 }
 
 .account-menu__notice {

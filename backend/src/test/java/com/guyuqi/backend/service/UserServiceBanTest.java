@@ -57,6 +57,19 @@ class UserServiceBanTest {
         assertNull(request.getSession().getAttribute(USER_LOGIN_STATE), "封禁账号的会话应被清除");
     }
 
+    @Test
+    void legacyAndUnsetDisplayNamesFallBackToAccount() {
+        User user = new User();
+        user.setUserAccount("member001");
+        for (String name : new String[] {null, " ", "无名"}) {
+            user.setUserName(name);
+            assertEquals("member001", userService.getLoginUserVO(user).getUserName());
+            assertEquals("member001", userService.getUserVO(user).getUserName());
+        }
+        user.setUserName("自定义昵称");
+        assertEquals("自定义昵称", userService.getLoginUserVO(user).getUserName());
+    }
+
     private User bannedUser() {
         User user = new User();
         user.setId(4L);

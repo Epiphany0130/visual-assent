@@ -70,7 +70,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
         User user = new User();
         user.setUserAccount(userAccount);
         user.setUserPassword(encryptPassword);
-        user.setUserName("无名");
         user.setUserRole(UserRoleEnum.USER.getValue());
         boolean saveResult = this.save(user);
         ThrowUtils.throwIf(!saveResult, ErrorCode.SYSTEM_ERROR, "注册失败，数据库错误");
@@ -169,6 +168,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
     public LoginUserVO getLoginUserVO(User user) {
         LoginUserVO loginUserVO = new LoginUserVO();
         BeanUtil.copyProperties(user, loginUserVO);
+        loginUserVO.setUserName(resolveDisplayName(user));
         return loginUserVO;
     }
 
@@ -255,7 +255,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User>
         }
         UserVO userVO = new UserVO();
         BeanUtils.copyProperties(user, userVO);
+        userVO.setUserName(resolveDisplayName(user));
         return userVO;
+    }
+
+    private String resolveDisplayName(User user) {
+        String name = StrUtil.trim(user.getUserName());
+        return StrUtil.isBlank(name) || "无名".equals(name) ? user.getUserAccount() : name;
     }
 
     /**

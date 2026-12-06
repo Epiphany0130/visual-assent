@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AccountMenu from './AccountMenu.vue'
+import { authApi } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 import type { LoginUserVO } from '@/api/types'
 
@@ -64,6 +65,25 @@ describe('AccountMenu', () => {
     expect(wrapper.get('[data-test="spaces"]').attributes('href')).toBe('/spaces')
     expect(wrapper.get('[data-test="logout"]').text()).toBe('登出')
     expect(wrapper.find('[data-test="admin"]').exists()).toBe(false)
+  })
+
+  it('shows the login account for a legacy nickname and updates it after saving', async () => {
+    const save = vi.spyOn(authApi, 'updateDisplayName')
+      .mockResolvedValue({ ...member, userName: '新的昵称' })
+    const { wrapper } = await setup({ ...member, userName: '无名' })
+    const trigger = wrapper.get('[data-test="account-trigger"]')
+    expect(trigger.attributes('aria-label')).toBe('账户菜单：demo')
+
+    await trigger.trigger('click')
+    await wrapper.get('[data-test="edit-display-name"]').trigger('click')
+    await wrapper.get('[data-test="display-name-input"]').setValue(' 新的昵称 ')
+    await wrapper.get('[data-test="display-name-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(save).toHaveBeenCalledWith('新的昵称')
+    expect(trigger.attributes('aria-label')).toBe('账户菜单：新的昵称')
+    save.mockRestore()
+    wrapper.unmount()
   })
 
   it('shows the admin entry only to an admin', async () => {

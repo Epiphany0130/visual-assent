@@ -74,6 +74,23 @@ public class UserController {
         return ResultUtils.success(userService.getLoginUserVO(loginUser));
     }
 
+    public record DisplayNameRequest(String userName) {}
+
+    @PostMapping("/me/display-name")
+    public BaseResponse<LoginUserVO> updateDisplayName(@RequestBody DisplayNameRequest input,
+                                                       HttpServletRequest request) {
+        User loginUser = userService.getLoginUser(request);
+        ThrowUtils.throwIf(input == null || input.userName() == null, ErrorCode.PARAMS_ERROR);
+        String name = StrUtil.trim(input.userName());
+        ThrowUtils.throwIf(name.length() > 64, ErrorCode.PARAMS_ERROR, "昵称不能超过 64 个字符");
+        User update = new User();
+        update.setId(loginUser.getId());
+        update.setUserName(name);
+        ThrowUtils.throwIf(!userService.updateById(update), ErrorCode.OPERATION_ERROR, "昵称保存失败");
+        loginUser.setUserName(name);
+        return ResultUtils.success(userService.getLoginUserVO(loginUser));
+    }
+
     /**
      * 用户注销
      * @param request HTTP 请求对象
