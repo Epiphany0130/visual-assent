@@ -11,6 +11,8 @@ interface MockAiTask {
   status: AiTaskStatus
   prompt: string
   queryCount: number
+  userId: string
+  sourceSpaceId?: string
 }
 
 /** 任务存在内存 Map 中；首次查询返回生成中，第二次查询返回成功但尚未入库。 */
@@ -51,7 +53,7 @@ function findSpace(spaceId?: string): SpaceVO | undefined {
 }
 
 function canUploadToSpace(space: SpaceVO, session: LoginUserVO): boolean {
-  if (space.userId === session.id) return true
+  if (session.userRole === 'admin' || space.userId === session.id) return true
   const membership = mockSpaceMembers.find(
     (member) => member.spaceId === space.id && member.userId === session.id
   )
@@ -85,13 +87,36 @@ export const aiHandlers = [
     return ok({ optimizedPrompt: `优化：${prompt}` })
   }),
 
-  http.post('*/api/ai/generate/image', async ({ request }) => {
+  http.post('*/api/ai/generate/image/:operation?', async ({ request, params }) => {
     const session = getMockSession()
     if (!session) return fail(40100, '未登录')
     const body = (await request.json()) as {
       prompt?: string
       width?: number
       height?: number
+      pictureId?: string
+      mode?: 'edit' | 'expand'
+      ratio?: string
+      direction?: string
+    }
+    let sourceSpaceId: string | undefined
+    if (params.operation === 'edit') {
+      const picture = mockPictures.find(({ id }) => id === body.pictureId)
+      const space = findSpace(picture?.spaceId)
+      if (!picture || !space) return fail(40400, '空间素材不存在')
+      const permissions = resolvePicturePermissions(picture, session, space)
+      if (!permissions.includes('picture:edit') || !canUploadToSpace(space, session)) {
+        return fail(40100, '需要素材编辑和上传权限')
+      }
+      sourceSpaceId = space.id
+      if (body.mode === 'expand') {
+        if (!body.ratio || !body.direction) return fail(40000, '请选择扩图比例和方向')
+        body.prompt = `扩图 ${body.ratio} ${body.direction}`
+      } else if (body.mode !== 'edit') {
+        return fail(40000, '请选择 AI 编辑或扩图')
+      }
+    } else if (params.operation) {
+      return fail(40400, '接口不存在')
     }
     const prompt = body.prompt ?? ''
     if (!prompt.trim()) return fail(40000, 'prompt 不能为空')
@@ -101,7 +126,7 @@ export const aiHandlers = [
     const status: AiTaskStatus = failed
       ? { taskId, status: 3, errorMsg: '生成失败，请稍后重试' }
       : { taskId, status: 1 }
-    tasks.set(taskId, { status, prompt, queryCount: 0 })
+    tasks.set(taskId, { status, prompt, queryCount: 0, userId: session.id, sourceSpaceId })
     mockAiTasks.unshift({
       id: taskId,
       userId: session.id,
@@ -119,6 +144,7 @@ export const aiHandlers = [
     const taskId = String(params.taskId)
     const task = tasks.get(taskId)
     if (!task) return fail(40400, '任务不存在')
+    if (task.userId !== getMockSession()?.id) return fail(40100, '只能操作自己的生成任务')
     if (
       task.status.status === 2 ||
       task.status.status === 3 ||
@@ -149,6 +175,7 @@ export const aiHandlers = [
     const taskId = String(params.taskId)
     const task = tasks.get(taskId)
     if (!task) return fail(40400, '任务不存在')
+    if (task.userId !== getMockSession()?.id) return fail(40100, '只能操作自己的生成任务')
     if (task.status.status !== 2) return fail(40000, '任务尚未生成完成，无法保存')
 
     if (task.status.pictureId) {
@@ -170,6 +197,9 @@ export const aiHandlers = [
       picName?: string
     }
     const spaceId = body.spaceId === undefined ? undefined : String(body.spaceId)
+    if (task.sourceSpaceId && task.sourceSpaceId !== spaceId) {
+      return fail(40100, '编辑结果只能另存到原素材空间')
+    }
     const space = findSpace(spaceId)
     if (spaceId && !space) return fail(40400, '空间不存在')
     if (space && !canUploadToSpace(space, session)) return fail(40100, '没有空间上传权限')
@@ -226,6 +256,7 @@ export const aiHandlers = [
     const taskId = String(params.taskId)
     const task = tasks.get(taskId)
     if (!task) return fail(40400, '任务不存在')
+    if (task.userId !== getMockSession()?.id) return fail(40100, '只能操作自己的生成任务')
     if (task.status.pictureId) return fail(40000, '图片已保存，不能放弃')
     if (task.status.status !== 2) return fail(40000, '任务尚未生成完成，无法放弃')
 

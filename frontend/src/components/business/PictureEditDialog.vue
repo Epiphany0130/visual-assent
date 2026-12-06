@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import PictureAiEditor from './PictureAiEditor.vue'
 import { pictureApi } from '@/api/pictures'
 import type { PictureEditRequest, PictureVO } from '@/api/types'
 import { parseTags } from '@/utils/tags'
 
-const props = defineProps<{ open: boolean; picture: PictureVO }>()
-const emit = defineEmits<{ close: []; saved: [payload: PictureEditRequest] }>()
+const props = withDefaults(defineProps<{ open: boolean; picture: PictureVO; spaceId?: string; allowAi?: boolean }>(), { allowAi: true, spaceId: undefined })
+const emit = defineEmits<{ close: []; saved: [payload: PictureEditRequest]; assetSaved: [picture: PictureVO] }>()
 
 const NAME_LIMIT = 128
 const INTRODUCTION_LIMIT = 512
 const CATEGORY_LIMIT = 64
 
+const targetSpaceId = computed(() => props.spaceId || props.picture.spaceId)
+const mode = ref<'metadata' | 'edit' | 'expand'>('metadata')
+const aiBusy = ref(false)
 const name = ref('')
 const introduction = ref('')
 const category = ref('')
@@ -21,6 +25,8 @@ const submitting = ref(false)
 watch(
   () => props.open,
   (open) => {
+    mode.value = 'metadata'
+    aiBusy.value = false
     if (!open) return
     name.value = props.picture.name
     introduction.value = props.picture.introduction ?? ''
@@ -37,12 +43,12 @@ function toMessage(cause: unknown, fallback: string): string {
 }
 
 function close(): void {
-  if (submitting.value) return
+  if (submitting.value || aiBusy.value) return
   emit('close')
 }
 
 async function submit(): Promise<void> {
-  if (submitting.value) return
+  if (submitting.value || mode.value !== 'metadata') return
   const trimmedName = name.value.trim()
   if (!trimmedName) {
     error.value = '图片名称不能为空'
@@ -96,6 +102,7 @@ async function submit(): Promise<void> {
     />
     <form
       class="picture-edit__panel"
+      :class="{ 'picture-edit__panel--ai': mode !== 'metadata' }"
       data-test="picture-edit-form"
       role="dialog"
       aria-modal="true"
@@ -111,81 +118,112 @@ async function submit(): Promise<void> {
           class="picture-edit__close"
           data-test="picture-edit-close"
           aria-label="关闭编辑图片"
-          :disabled="submitting"
+          :disabled="submitting || aiBusy"
           @click="close"
         >
           ×
         </button>
       </header>
 
-      <label class="picture-edit__field">
-        <span>名称</span>
-        <input
-          v-model="name"
-          data-test="picture-edit-name"
-          type="text"
-          :maxlength="NAME_LIMIT"
-          :disabled="submitting"
-        >
-      </label>
-      <label class="picture-edit__field">
-        <span>简介</span>
-        <textarea
-          v-model="introduction"
-          data-test="picture-edit-introduction"
-          rows="3"
-          :maxlength="INTRODUCTION_LIMIT"
-          :disabled="submitting"
-        />
-      </label>
-      <label class="picture-edit__field">
-        <span>分类</span>
-        <input
-          v-model="category"
-          data-test="picture-edit-category"
-          type="text"
-          :maxlength="CATEGORY_LIMIT"
-          :disabled="submitting"
-        >
-      </label>
-      <label class="picture-edit__field">
-        <span>标签（逗号分隔）</span>
-        <input
-          v-model="tags"
-          data-test="picture-edit-tags"
-          type="text"
-          :disabled="submitting"
-        >
-      </label>
-
-      <p
-        v-if="error"
-        class="picture-edit__error"
-        role="alert"
-        data-test="picture-edit-error"
+      <div
+        v-if="allowAi && targetSpaceId"
+        class="picture-edit__modes"
+        role="group"
+        aria-label="编辑方式"
       >
-        {{ error }}
-      </p>
-
-      <footer class="picture-edit__actions">
         <button
+          v-for="option in ([['metadata', '图片信息'], ['expand', '扩图'], ['edit', 'AI 编辑']] as const)"
+          :key="option[0]"
           type="button"
           class="picture-edit__button"
-          data-test="picture-edit-cancel"
-          :disabled="submitting"
-          @click="close"
+          :data-test="`picture-ai-${option[0]}`"
+          :aria-pressed="mode === option[0]"
+          :disabled="submitting || aiBusy"
+          @click="mode = option[0]"
         >
-          取消
+          {{ option[1] }}
         </button>
-        <button
-          type="submit"
-          class="picture-edit__button picture-edit__button--primary"
-          data-test="picture-edit-submit"
-          :disabled="submitting"
+      </div>
+
+      <PictureAiEditor
+        v-if="mode !== 'metadata' && targetSpaceId"
+        :key="mode"
+        :mode="mode"
+        :picture="picture"
+        :space-id="targetSpaceId"
+        @busy="aiBusy = $event"
+        @saved="emit('assetSaved', $event)"
+      />
+      <template v-else>
+        <label class="picture-edit__field">
+          <span>名称</span>
+          <input
+            v-model="name"
+            data-test="picture-edit-name"
+            type="text"
+            :maxlength="NAME_LIMIT"
+            :disabled="submitting"
+          >
+        </label>
+        <label class="picture-edit__field">
+          <span>简介</span>
+          <textarea
+            v-model="introduction"
+            data-test="picture-edit-introduction"
+            rows="3"
+            :maxlength="INTRODUCTION_LIMIT"
+            :disabled="submitting"
+          />
+        </label>
+        <label class="picture-edit__field">
+          <span>分类</span>
+          <input
+            v-model="category"
+            data-test="picture-edit-category"
+            type="text"
+            :maxlength="CATEGORY_LIMIT"
+            :disabled="submitting"
+          >
+        </label>
+        <label class="picture-edit__field">
+          <span>标签（逗号分隔）</span>
+          <input
+            v-model="tags"
+            data-test="picture-edit-tags"
+            type="text"
+            :disabled="submitting"
+          >
+        </label>
+
+        <p
+          v-if="error"
+          class="picture-edit__error"
+          role="alert"
+          data-test="picture-edit-error"
         >
-          {{ submitting ? '保存中…' : '保存' }}
-        </button>
-      </footer>
+          {{ error }}
+        </p>
+
+        <footer class="picture-edit__actions">
+          <button
+            type="button"
+            class="picture-edit__button"
+            data-test="picture-edit-cancel"
+            :disabled="submitting"
+            @click="close"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            class="picture-edit__button picture-edit__button--primary"
+            data-test="picture-edit-submit"
+            :disabled="submitting"
+          >
+            {{ submitting ? '保存中…' : '保存' }}
+          </button>
+        </footer>
+      </template>
     </form>
   </div>
 </template>
@@ -219,6 +257,21 @@ async function submit(): Promise<void> {
   border: 1px solid var(--ash);
   border-radius: var(--radius-card);
   box-shadow: 0 24px 64px color-mix(in srgb, var(--night) 80%, transparent);
+}
+
+.picture-edit__panel--ai {
+  width: min(780px, 100%);
+}
+
+.picture-edit__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.picture-edit__button[aria-pressed='true'] {
+  color: var(--bone);
+  border-color: var(--volt);
 }
 
 .picture-edit__head {

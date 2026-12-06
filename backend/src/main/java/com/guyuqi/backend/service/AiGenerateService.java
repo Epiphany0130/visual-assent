@@ -1,6 +1,7 @@
 package com.guyuqi.backend.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.guyuqi.backend.model.dto.ai.ImageEditRequest;
 import com.guyuqi.backend.model.dto.ai.AiGenerateTaskQueryRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
@@ -46,7 +47,9 @@ public interface AiGenerateService {
      * @param taskId 任务 id
      * @return 任务状态
      */
-    TaskStatusResponse queryTaskStatus(Long taskId);
+    TaskStatusResponse queryTaskStatus(Long taskId, User loginUser);
+
+    Long submitImageEditTask(ImageEditRequest request, User loginUser);
 
     /**
      * 把生成的图片保存到公共图库或指定空间

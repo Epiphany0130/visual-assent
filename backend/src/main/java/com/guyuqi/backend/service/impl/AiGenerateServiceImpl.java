@@ -4,6 +4,7 @@ import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpUtil;
 import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -11,16 +12,21 @@ import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.ThrowUtils;
 import com.guyuqi.backend.manager.CosManager;
+import com.guyuqi.backend.manager.auth.SpaceUserAuthManager;
+import com.guyuqi.backend.manager.auth.model.SpaceUserPermissionConstant;
 import com.guyuqi.backend.manager.ai.TencentImageGenerateManager;
+import com.guyuqi.backend.manager.ai.DashScopeImageEditManager;
 import com.guyuqi.backend.manager.upload.AiPictureUpload;
 import com.guyuqi.backend.mapper.AiGenerateTaskMapper;
 import com.guyuqi.backend.model.dto.ai.AiGenerateTaskQueryRequest;
+import com.guyuqi.backend.model.dto.ai.ImageEditRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
 import com.guyuqi.backend.model.dto.picture.PictureUploadRequest;
 import com.guyuqi.backend.model.dto.file.UploadPictureResult;
 import com.guyuqi.backend.model.entity.AiGenerateTask;
 import com.guyuqi.backend.model.entity.Picture;
+import com.guyuqi.backend.model.entity.Space;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
 import com.guyuqi.backend.model.vo.ai.AiGenerateTaskVO;
@@ -29,13 +35,22 @@ import com.guyuqi.backend.service.AiGenerateService;
 import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.service.UserService;
+import com.guyuqi.backend.service.SpaceService;
+import com.guyuqi.backend.utils.SafeImageDownloadUtils;
+import com.guyuqi.backend.utils.ImageDimensions;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -51,11 +66,28 @@ import java.util.concurrent.CompletableFuture;
 @Service
 public class AiGenerateServiceImpl implements AiGenerateService {
 
+    private static final Set<String> EXPANSION_RATIOS = Set.of("1:1", "4:3", "3:4", "16:9", "9:16");
+    private static final Map<String, String> EXPANSION_DIRECTIONS = Map.of(
+            "left", "仅向左侧", "right", "仅向右侧",
+            "up", "仅向上方", "down", "仅向下方", "center", "沿需要延展的轴对称");
+
+    @Resource
+    private SpaceService spaceService;
+
+    @Resource
+    private SpaceUserAuthManager spaceUserAuthManager;
+
     @Resource
     private ChatClient.Builder chatClientBuilder;
 
     @Resource
     private TencentImageGenerateManager tencentImageGenerateManager;
+
+    @Resource
+    private DashScopeImageEditManager dashScopeImageEditManager;
+
+    @Value("${ai.image-edit.provider}")
+    private String imageEditProvider;
 
     @Resource
     private AiGenerateTaskMapper aiGenerateTaskMapper;
@@ -141,16 +173,80 @@ public class AiGenerateServiceImpl implements AiGenerateService {
      */
     @Override
     public Long submitImageGenerateTask(Long userId, String prompt, Integer width, Integer height) {
-        // 创建任务记录
+        JSONObject params = new JSONObject().set("width", width).set("height", height);
+        return submitTask(userId, prompt, params);
+    }
+
+    @Override
+    public Long submitImageEditTask(ImageEditRequest request, User loginUser) {
+        ThrowUtils.throwIf(request.pictureId() == null || request.pictureId() <= 0, ErrorCode.PARAMS_ERROR);
+        Picture picture = pictureService.getById(request.pictureId());
+        ThrowUtils.throwIf(picture == null || picture.getSpaceId() == null, ErrorCode.NOT_FOUND_ERROR, "空间素材不存在");
+        Space space = spaceService.getById(picture.getSpaceId());
+        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+        List<String> permissions = spaceUserAuthManager.getPermissionList(space, loginUser);
+        ThrowUtils.throwIf(!permissions.contains(SpaceUserPermissionConstant.PICTURE_EDIT)
+                        || !permissions.contains(SpaceUserPermissionConstant.PICTURE_UPLOAD),
+                ErrorCode.NO_AUTH_ERROR, "需要素材编辑和上传权限");
+        ThrowUtils.throwIf(StrUtil.isBlank(picture.getUrl()), ErrorCode.OPERATION_ERROR, "原图不可用");
+
+        JSONObject params = new JSONObject().set("sourcePictureId", picture.getId())
+                .set("sourceSpaceId", picture.getSpaceId());
+        String prompt;
+        if ("edit".equals(request.mode())) {
+            prompt = StrUtil.trim(request.prompt());
+            ThrowUtils.throwIf(StrUtil.isBlank(prompt) || prompt.length() > 500,
+                    ErrorCode.PARAMS_ERROR, "请输入 1 至 500 字的编辑指令");
+        } else if ("expand".equals(request.mode())) {
+            String ratio = request.ratio();
+            String direction = request.direction();
+            ThrowUtils.throwIf(ratio == null || !EXPANSION_RATIOS.contains(ratio)
+                            || direction == null || (!EXPANSION_DIRECTIONS.containsKey(direction)
+                            && !DashScopeImageEditManager.isAnchor(direction)),
+                    ErrorCode.PARAMS_ERROR, "请选择有效的扩图比例和方向");
+            if (!"aliyun".equals(imageEditProvider)) {
+                validateExpansion(picture.getPicWidth(), picture.getPicHeight(), ratio, direction);
+            }
+            params.set("ratio", ratio).set("direction", direction);
+            String placement = EXPANSION_DIRECTIONS.get(direction);
+            if (placement == null) {
+                String anchor = direction.replace("top", "上").replace("middle", "中").replace("bottom", "下")
+                        .replace("left", "左").replace("center", "中").replace("right", "右").replace("_", "");
+                placement = "固定在新画布的" + anchor + "位置并向其余区域";
+            }
+            prompt = "将原图" + placement
+                    + "扩展到 " + ratio + "，保留原图的主体、构图和比例，沿原有透视自然延续边缘，仅补全场景背景，避免添加新人物或重复肢体。";
+        } else {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请选择 AI 编辑或扩图");
+        }
+        if ("aliyun".equals(imageEditProvider)) {
+            dashScopeImageEditManager.checkConfiguration();
+        }
+        params.set("provider", imageEditProvider);
+        return submitTask(loginUser.getId(), prompt, params);
+    }
+
+    private void validateExpansion(Integer width, Integer height, String ratio, String direction) {
+        if (DashScopeImageEditManager.isAnchor(direction)
+                || width == null || height == null || width <= 0 || height <= 0) {
+            return;
+        }
+        String[] parts = ratio.split(":");
+        long delta = Long.parseLong(parts[0]) * height - Long.parseLong(parts[1]) * width;
+        ThrowUtils.throwIf(delta == 0, ErrorCode.PARAMS_ERROR, "目标比例需要与原图不同");
+        boolean horizontal = "left".equals(direction) || "right".equals(direction);
+        ThrowUtils.throwIf(!"center".equals(direction) && horizontal != (delta > 0),
+                ErrorCode.PARAMS_ERROR, "扩展方向与目标比例不匹配");
+    }
+
+    private Long submitTask(Long userId, String prompt, JSONObject params) {
         AiGenerateTask task = new AiGenerateTask();
         task.setUserId(userId);
         task.setOriginalPrompt(prompt);
         task.setOptimizedPrompt(prompt);
-        task.setStatus(0); // 待生成
-        task.setModelParams("{\"width\":" + width + ",\"height\":" + height + "}");
+        task.setStatus(0);
+        task.setModelParams(params.toString());
         aiGenerateTaskMapper.insert(task);
-
-        // 异步执行生图
         CompletableFuture.runAsync(() -> doGenerateImage(task.getId()));
 
         // 记录 AI 生图提交日志
@@ -182,7 +278,22 @@ public class AiGenerateServiceImpl implements AiGenerateService {
             aiGenerateTaskMapper.updateById(task);
 
             // 提交到腾讯混元
-            JSONObject modelParams = cn.hutool.json.JSONUtil.parseObj(task.getModelParams());
+            JSONObject modelParams = JSONUtil.parseObj(task.getModelParams());
+            Long sourcePictureId = modelParams.getLong("sourcePictureId");
+            if (sourcePictureId != null) {
+                Picture source = pictureService.getById(sourcePictureId);
+                if (source == null || !Objects.equals(source.getSpaceId(), modelParams.getLong("sourceSpaceId"))) {
+                    throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "原图已移除");
+                }
+                boolean useDashScope = "aliyun".equals(modelParams.getStr("provider"));
+                String ratio = modelParams.getStr("ratio");
+                String resultUrl = useDashScope
+                        ? generateDashScopeEdit(source, task.getOptimizedPrompt(), ratio, modelParams.getStr("direction"))
+                        : tencentImageGenerateManager.editImage(source.getUrl(), task.getOptimizedPrompt(), ratio);
+                completeTask(task, resultUrl, startTime, true, useDashScope ? ".png" : ".jpg",
+                        useDashScope ? ratio : null);
+                return;
+            }
             int width = modelParams.getInt("width", 1024);
             int height = modelParams.getInt("height", 1024);
             String remoteId = tencentImageGenerateManager.submitTask(task.getOptimizedPrompt(), width, height);
@@ -210,22 +321,7 @@ public class AiGenerateServiceImpl implements AiGenerateService {
                         if (imageUrl == null) imageUrl = dataJson.getStr("image_url");
                     }
 
-                    // 下载图片到临时文件
-                    File tempFile = File.createTempFile("ai_gen_", ".png");
-                    try {
-                        HttpUtil.downloadFile(imageUrl, tempFile);
-                        // 复用上传模板：上传 COS + 图片处理 + 标签 + OCR + 颜色分析 + AI 分析
-                        String uploadPathPrefix = String.format("ai_generate/%d", task.getUserId());
-                        UploadPictureResult result = aiPictureUpload.uploadPicture(tempFile, uploadPathPrefix, String.valueOf(task.getUserId()));
-                        // 只上传到临时目录；用户选择保存位置后再正式入库。
-                        task.setImageUrl(result.getUrl());
-                    } finally {
-                        tempFile.delete();
-                    }
-                    task.setStatus(2); // 成功
-                    task.setCostTime(System.currentTimeMillis() - startTime);
-                    aiGenerateTaskMapper.updateById(task);
-                    log.info("生图成功, taskId={}, 耗时={}ms, pictureId={}", taskId, task.getCostTime(), task.getPictureId());
+                    completeTask(task, imageUrl, startTime, false, ".png", null);
                     return;
                 } else if ("failed".equals(status) || "error".equals(status)) {
                     task.setStatus(3); // 失败
@@ -248,9 +344,55 @@ public class AiGenerateServiceImpl implements AiGenerateService {
         } catch (Exception e) {
             log.error("生图异常, taskId={}", taskId, e);
             task.setStatus(3);
-            task.setErrorMsg(e.getMessage());
+            task.setErrorMsg(e instanceof BusinessException ? e.getMessage() : "图片生成失败，请稍后重试");
             task.setCostTime(System.currentTimeMillis() - startTime);
             aiGenerateTaskMapper.updateById(task);
+        }
+    }
+
+    private String generateDashScopeEdit(Picture source, String prompt, String ratio, String direction)
+            throws IOException, InterruptedException {
+        if (ratio == null) {
+            return dashScopeImageEditManager.editImage(source.getUrl(), prompt);
+        }
+        File temporarySource = File.createTempFile("ai_expand_source_", ".img");
+        ImageDimensions dimensions;
+        try {
+            SafeImageDownloadUtils.download(source.getUrl(), temporarySource);
+            dimensions = ImageDimensions.read(temporarySource);
+        } finally {
+            Files.deleteIfExists(temporarySource.toPath());
+        }
+        validateExpansion(dimensions.width(), dimensions.height(), ratio, direction);
+        JSONObject expansion = dashScopeImageEditManager.prepareExpansion(
+                dimensions.width(), dimensions.height(), ratio, direction);
+        return dashScopeImageEditManager.expandImage(source.getUrl(), prompt, expansion);
+    }
+
+    private void completeTask(AiGenerateTask task, String imageUrl, long startTime, boolean sourceEdit,
+                              String suffix, String targetRatio) throws IOException {
+        File tempFile = File.createTempFile("ai_gen_", suffix);
+        try {
+            if (sourceEdit) {
+                SafeImageDownloadUtils.download(imageUrl, tempFile);
+            } else {
+                HttpUtil.downloadFile(imageUrl, tempFile);
+            }
+            if (targetRatio != null && !ImageDimensions.read(tempFile).matchesRatio(targetRatio)) {
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "扩图结果未达到所选画幅比例，请重新生成。");
+            }
+            String owner = String.valueOf(task.getUserId());
+            UploadPictureResult result = aiPictureUpload.uploadPicture(tempFile, "ai_generate/" + owner, owner);
+            task.setImageUrl(result.getUrl());
+            task.setStatus(2);
+            task.setCostTime(System.currentTimeMillis() - startTime);
+            aiGenerateTaskMapper.updateById(task);
+        } finally {
+            try {
+                Files.deleteIfExists(tempFile.toPath());
+            } catch (IOException e) {
+                log.warn("无法清理 AI 生成临时文件, taskId={}", task.getId(), e);
+            }
         }
     }
 
@@ -258,8 +400,9 @@ public class AiGenerateServiceImpl implements AiGenerateService {
      * 把生成的图片保存到公共图库或指定空间。
      */
     @Override
+    @Transactional
     public PictureVO saveGeneratedPicture(Long taskId, Long spaceId, String picName, User loginUser) {
-        AiGenerateTask task = getTaskForUser(taskId, loginUser);
+        AiGenerateTask task = lockTaskForUser(taskId, loginUser);
         if (task.getPictureId() != null) {
             Picture existing = pictureService.getById(task.getPictureId());
             ThrowUtils.throwIf(existing == null, ErrorCode.NOT_FOUND_ERROR, "已保存的图片不存在");
@@ -270,6 +413,10 @@ public class AiGenerateServiceImpl implements AiGenerateService {
         String imageUrl = task.getImageUrl();
         ThrowUtils.throwIf(StrUtil.isBlank(imageUrl), ErrorCode.OPERATION_ERROR, "生成图片不存在");
 
+        Long sourceSpaceId = StrUtil.isBlank(task.getModelParams()) ? null
+                : JSONUtil.parseObj(task.getModelParams()).getLong("sourceSpaceId");
+        ThrowUtils.throwIf(sourceSpaceId != null && !sourceSpaceId.equals(spaceId),
+                ErrorCode.NO_AUTH_ERROR, "编辑结果只能另存到原素材空间");
         PictureUploadRequest uploadRequest = new PictureUploadRequest();
         uploadRequest.setFileUrl(imageUrl);
         uploadRequest.setSpaceId(spaceId);
@@ -279,9 +426,9 @@ public class AiGenerateServiceImpl implements AiGenerateService {
 
         task.setPictureId(pictureVO.getId());
         task.setImageUrl(pictureVO.getUrl());
-        aiGenerateTaskMapper.updateById(task);
-        // 正式入库后再清理临时生成文件，避免保存失败时把原图也删掉。
-        cleanupGeneratedImage(imageUrl);
+        ThrowUtils.throwIf(aiGenerateTaskMapper.updateById(task) != 1,
+                ErrorCode.OPERATION_ERROR, "保存生成任务失败");
+        cleanupAfterCommit(imageUrl);
         return pictureVO;
     }
 
@@ -289,13 +436,13 @@ public class AiGenerateServiceImpl implements AiGenerateService {
      * 放弃保存生成结果，并清理临时文件。
      */
     @Override
+    @Transactional
     public boolean discardGeneratedPicture(Long taskId, User loginUser) {
-        AiGenerateTask task = getTaskForUser(taskId, loginUser);
+        AiGenerateTask task = lockTaskForUser(taskId, loginUser);
         ThrowUtils.throwIf(task.getPictureId() != null,
                 ErrorCode.OPERATION_ERROR, "图片已保存，不能放弃");
         ThrowUtils.throwIf(task.getStatus() == null || task.getStatus() != 2,
                 ErrorCode.OPERATION_ERROR, "任务尚未生成完成，无法放弃");
-        cleanupGeneratedImage(task.getImageUrl());
         // updateById 默认忽略 null 字段，放弃时必须显式清空 imageUrl/pictureId。
         aiGenerateTaskMapper.update(null, new LambdaUpdateWrapper<AiGenerateTask>()
                 .eq(AiGenerateTask::getId, taskId)
@@ -303,16 +450,27 @@ public class AiGenerateServiceImpl implements AiGenerateService {
                 .set(AiGenerateTask::getImageUrl, null)
                 .set(AiGenerateTask::getPictureId, null)
                 .set(AiGenerateTask::getUpdateTime, new Date()));
+        cleanupAfterCommit(task.getImageUrl());
         return true;
     }
 
-    private AiGenerateTask getTaskForUser(Long taskId, User loginUser) {
+    private AiGenerateTask lockTaskForUser(Long taskId, User loginUser) {
         ThrowUtils.throwIf(taskId == null || taskId <= 0, ErrorCode.PARAMS_ERROR, "任务 id 无效");
-        AiGenerateTask task = aiGenerateTaskMapper.selectById(taskId);
+        AiGenerateTask task = aiGenerateTaskMapper.selectOne(new LambdaQueryWrapper<AiGenerateTask>()
+                .eq(AiGenerateTask::getId, taskId)
+                .eq(AiGenerateTask::getUserId, loginUser.getId())
+                .last("FOR UPDATE"));
         ThrowUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
-        boolean owner = task.getUserId() != null && task.getUserId().equals(loginUser.getId());
-        ThrowUtils.throwIf(!owner, ErrorCode.NO_AUTH_ERROR, "只能操作自己的生成任务");
         return task;
+    }
+
+    private void cleanupAfterCommit(String imageUrl) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                cleanupGeneratedImage(imageUrl);
+            }
+        });
     }
 
     private String resolvePictureName(AiGenerateTask task, String picName) {
@@ -386,11 +544,11 @@ public class AiGenerateServiceImpl implements AiGenerateService {
      * @return 任务状态
      */
     @Override
-    public TaskStatusResponse queryTaskStatus(Long taskId) {
+    public TaskStatusResponse queryTaskStatus(Long taskId, User loginUser) {
         AiGenerateTask task = aiGenerateTaskMapper.selectById(taskId);
-        if (task == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "任务不存在");
-        }
+        ThrowUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ThrowUtils.throwIf(!Objects.equals(task.getUserId(), loginUser.getId()),
+                ErrorCode.NO_AUTH_ERROR, "只能操作自己的生成任务");
 
         TaskStatusResponse response = new TaskStatusResponse();
         response.setTaskId(task.getId());

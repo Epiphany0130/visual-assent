@@ -166,6 +166,12 @@ function askEdit(picture: PictureVO): void {
 }
 
 /** 保存成功后直接合并到当前列表，避免整页刷新导致翻页/筛选丢失。 */
+function handleAssetSaved(): void {
+  editTarget.value = null
+  void load(1)
+  void loadFacets()
+}
+
 function handleEditSaved(payload: PictureEditRequest): void {
   const target = editTarget.value
   if (target) {
@@ -384,6 +390,9 @@ onBeforeUnmount(() => {
       v-if="editTarget"
       :open="Boolean(editTarget)"
       :picture="editTarget"
+      :space-id="spaceId"
+      :allow-ai="hasPermission(permissions, 'picture:upload')"
+      @asset-saved="handleAssetSaved"
       @close="editTarget = null"
       @saved="handleEditSaved"
     />

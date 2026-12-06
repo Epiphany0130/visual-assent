@@ -66,6 +66,15 @@ knife4j:
   setting:
     language: zh_cn # 设置界面语言为中文
 
+# 编辑阶段使用百炼，设置 AI_IMAGE_EDIT_PROVIDER=tencent 可切回 TokenHub。
+ai:
+  image-edit:
+    provider: ${AI_IMAGE_EDIT_PROVIDER:aliyun}
+dashscope:
+  image:
+    api-key: ${DASHSCOPE_API_KEY:}
+    base-url: ${DASHSCOPE_IMAGE_BASE_URL:https://dashscope.aliyuncs.com/api/v1}
+
 # 腾讯混元生图配置
 tencent:
   image:

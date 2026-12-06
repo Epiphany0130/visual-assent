@@ -865,9 +865,27 @@
 
 ---
 
-### `GET /ai/generate/task/{taskId}` 🔓
+### `POST /ai/generate/image/edit` 🔑
 
-查询生图任务状态。
+提交空间素材的整图编辑或扩图任务。调用者需具备原素材空间的编辑和上传权限。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| pictureId | Long | 原素材 ID |
+| mode | String | 整图指令使用 `edit`，扩图使用 `expand` |
+| prompt | String | 整图编辑必填，1 至 500 字 |
+| ratio | String | 扩图必填，支持 `1:1`、`4:3`、`3:4`、`16:9`、`9:16` |
+| direction | String | 扩图必填，支持九宫格锚点，由 `top/middle/bottom` 和 `left/center/right` 用下划线连接，例如 `top_left`。兼容旧方向 `left`、`right`、`up`、`down`、`center` |
+
+响应 `data` 为任务 ID。成功后使用任务状态接口获取预览，另存时传入原素材空间的 `spaceId`。默认使用阿里云百炼。整图编辑调用 `qwen-image-2.0-pro`，扩图调用北京地域的 `wanx2.1-imageedit`，按原图尺寸计算各边扩展比例。后端通过 `DASHSCOPE_API_KEY` 读取密钥，可通过 `DASHSCOPE_IMAGE_BASE_URL` 设置北京业务空间的 API 根路径（以 `/api/v1` 结尾）。单边扩展超过模型限制时，可选择更接近原图的比例或分步扩展。
+
+设置 `AI_IMAGE_EDIT_PROVIDER=tencent` 可切回 TokenHub 的 `minimax-image-h3`。
+
+---
+
+### `GET /ai/generate/task/{taskId}` 🔑
+
+查询本人创建的生图或编辑任务。
 
 **路径参数：**
 | 参数 | 类型 | 说明 |

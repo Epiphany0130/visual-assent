@@ -41,6 +41,11 @@ function normalizeTaskLog(raw: RawAiTaskLog): AiTaskLogVO {
   return task
 }
 
+export type AiImageEditRequest = { pictureId: string } & (
+  | { mode: 'edit'; prompt: string }
+  | { mode: 'expand'; ratio: string; direction: string }
+)
+
 export const aiApi = {
   optimize(prompt: string): Promise<{ optimizedPrompt: string }> {
     return request<{ optimizedPrompt: string }>({
@@ -60,6 +65,15 @@ export const aiApi = {
     return String(taskId)
   },
 
+  async editImage(payload: AiImageEditRequest): Promise<string> {
+    const taskId = await request<string | number>({
+      url: '/ai/generate/image/edit',
+      method: 'post',
+      data: payload
+    })
+    return String(taskId)
+  },
+
   async getTask(taskId: string): Promise<AiTaskStatus> {
     const raw = await request<RawAiTaskStatus>({
       url: `/ai/generate/task/${taskId}`,
@@ -69,11 +83,11 @@ export const aiApi = {
   },
 
   /** 把生成结果保存到公共图库或指定空间；`spaceId` 为空表示公共图库。 */
-  async save(taskId: string, spaceId?: string): Promise<PictureVO> {
+  async save(taskId: string, spaceId?: string, picName?: string): Promise<PictureVO> {
     const picture = await request<PictureVO>({
       url: `/ai/generate/task/${taskId}/save`,
       method: 'post',
-      data: spaceId ? { spaceId } : {}
+      data: { spaceId, picName }
     })
     return normalizePicture(picture)
   },

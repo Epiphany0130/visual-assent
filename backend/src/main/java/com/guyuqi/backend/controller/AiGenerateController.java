@@ -10,6 +10,7 @@ import com.guyuqi.backend.exception.ThrowUtils;
 import com.guyuqi.backend.model.dto.ai.AiGenerateSaveRequest;
 import com.guyuqi.backend.model.dto.ai.AiGenerateTaskQueryRequest;
 import com.guyuqi.backend.model.dto.ai.ImageGenerateRequest;
+import com.guyuqi.backend.model.dto.ai.ImageEditRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeRequest;
 import com.guyuqi.backend.model.dto.ai.PromptOptimizeResponse;
 import com.guyuqi.backend.model.dto.ai.TaskStatusResponse;
@@ -78,6 +79,11 @@ public class AiGenerateController {
         return ResultUtils.success(taskId);
     }
 
+    @PostMapping("/image/edit")
+    public BaseResponse<Long> editImage(@RequestBody ImageEditRequest body, HttpServletRequest request) {
+        return ResultUtils.success(aiGenerateService.submitImageEditTask(body, userService.getLoginUser(request)));
+    }
+
     /**
      * 管理后台分页查询生图任务日志。
      *
@@ -97,9 +103,9 @@ public class AiGenerateController {
      * @return 任务状态
      */
     @GetMapping("/task/{taskId}")
-    public BaseResponse<TaskStatusResponse> queryTaskStatus(@PathVariable Long taskId) {
+    public BaseResponse<TaskStatusResponse> queryTaskStatus(@PathVariable Long taskId, HttpServletRequest request) {
         ThrowUtils.throwIf(taskId == null || taskId <= 0, ErrorCode.PARAMS_ERROR, "taskId 无效");
-        TaskStatusResponse result = aiGenerateService.queryTaskStatus(taskId);
+        TaskStatusResponse result = aiGenerateService.queryTaskStatus(taskId, userService.getLoginUser(request));
         return ResultUtils.success(result);
     }
 

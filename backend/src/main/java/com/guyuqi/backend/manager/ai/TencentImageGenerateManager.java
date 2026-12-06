@@ -5,10 +5,13 @@ import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
+import com.guyuqi.backend.exception.BusinessException;
+import com.guyuqi.backend.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -111,6 +114,48 @@ public class TencentImageGenerateManager {
         }
 
         return taskId;
+    }
+
+    public String editImage(String imageUrl, String prompt, String ratio) {
+        JSONObject body = new JSONObject();
+        body.set("model", "minimax-image-h3");
+        body.set("prompt", prompt);
+        body.set("images", List.of(Map.of("image_url", imageUrl)));
+        body.set("area", "1K");
+        body.set("response_format", "url");
+        body.set("output_format", "jpeg");
+        body.set("disable_prompt_enhanced", true);
+        if (ratio != null) {
+            body.set("aspect_ratio", ratio);
+        }
+
+        try (HttpResponse response = HttpRequest.post("https://tokenhub.tencentmaas.com/v1/wand/minimax-image/edits")
+                .header(Header.AUTHORIZATION, "Bearer " + apiKey)
+                .header(Header.CONTENT_TYPE, "application/json")
+                .body(body.toString())
+                .timeout(180_000)
+                .execute()) {
+            if (!response.isOk()) {
+                log.warn("TokenHub 图片编辑请求失败, HTTP {}", response.getStatus());
+                throw editFailure(response.getStatus());
+            }
+            var images = JSONUtil.parseObj(response.body()).getJSONArray("data");
+            String url = images == null || images.isEmpty() ? null : images.getJSONObject(0).getStr("url");
+            if (url == null || url.isBlank()) {
+                throw new IllegalStateException("图片编辑服务没有返回结果");
+            }
+            return url;
+        }
+    }
+
+    static BusinessException editFailure(int status) {
+        String message = switch (status) {
+            case 402 -> "TokenHub 计费校验未通过，请检查 minimax-image-h3 的后付费开通状态和账户额度。";
+            case 401, 403 -> "TokenHub 拒绝访问，请检查 API Key 和 minimax-image-h3 的调用权限。";
+            case 429 -> "图片编辑请求过于频繁，请稍后重试。";
+            default -> "图片编辑服务暂不可用，请稍后重试。";
+        };
+        return new BusinessException(ErrorCode.OPERATION_ERROR, message);
     }
 
     /**
