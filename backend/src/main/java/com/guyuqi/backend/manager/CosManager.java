@@ -11,6 +11,7 @@ import cn.hutool.json.XML;
 import com.guyuqi.backend.config.CosClientConfig;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
+import com.guyuqi.backend.utils.SafeImageDownloadUtils;
 import com.qcloud.cos.COSClient;
 import com.qcloud.cos.exception.CosClientException;
 import com.qcloud.cos.exception.CosServiceException;
@@ -31,6 +32,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.File;
+import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -74,6 +76,21 @@ public class CosManager {
     public COSObject getObject(String key) {
         GetObjectRequest getObjectRequest = new GetObjectRequest(cosClientConfig.getBucket(), key);
         return cosClient.getObject(getObjectRequest);
+    }
+
+    /**
+     * 从配置的桶读取本站图片，外部图片继续使用受限 URL 下载。
+     */
+    public void downloadPicture(String imageUrl, File destination) throws IOException {
+        String prefix = StrUtil.removeSuffix(cosClientConfig.getHost(), "/") + "/";
+        if (!imageUrl.startsWith(prefix)) {
+            SafeImageDownloadUtils.download(imageUrl, destination);
+            return;
+        }
+        String key = imageUrl.substring(prefix.length());
+        try (COSObject object = getObject(key)) {
+            SafeImageDownloadUtils.copyImage(object.getObjectContent(), destination);
+        }
     }
 
     /**

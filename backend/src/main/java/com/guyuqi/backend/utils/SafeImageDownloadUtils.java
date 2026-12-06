@@ -97,6 +97,10 @@ public final class SafeImageDownloadUtils {
         }
     }
 
+    public static void copyImage(InputStream inputStream, File target) throws IOException {
+        copyWithLimit(inputStream, target, DEFAULT_MAX_BYTES);
+    }
+
     private static void copyWithLimit(InputStream inputStream, File target, long maxBytes) throws IOException {
         if (inputStream == null) {
             throw new IOException("响应体为空");

@@ -358,7 +358,7 @@ public class AiGenerateServiceImpl implements AiGenerateService {
         File temporarySource = File.createTempFile("ai_expand_source_", ".img");
         ImageDimensions dimensions;
         try {
-            SafeImageDownloadUtils.download(source.getUrl(), temporarySource);
+            cosManager.downloadPicture(source.getUrl(), temporarySource);
             dimensions = ImageDimensions.read(temporarySource);
         } finally {
             Files.deleteIfExists(temporarySource.toPath());
