@@ -42,6 +42,20 @@ describe('request', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
+  it('omits the space ID from a public gallery file upload', async () => {
+    mock.onPost('/picture/upload').reply(200, {
+      code: 0, data: { id: '1', name: 'public', url: '/image.png' }, message: 'ok'
+    })
+    const file = new File(['image'], 'public.png', { type: 'image/png' })
+
+    await pictureApi.upload(file, { picName: 'public' })
+
+    const form = mock.history.post[0].data as FormData
+    expect(form.has('spaceId')).toBe(false)
+    expect(form.get('file')).toBeInstanceOf(File)
+    expect(form.get('picName')).toBe('public')
+  })
+
   it('clamps the public page size to 20', () => {
     expect(clampPageSize(50)).toBe(20)
     expect(clampPageSize(10)).toBe(10)

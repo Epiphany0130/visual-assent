@@ -5,7 +5,7 @@ import type { PictureUploadUrlRequest, PictureVO, SpaceVO } from '@/api/types'
 import { useUploadQueue } from '@/composables/useUploadQueue'
 import { parseTags } from '@/utils/tags'
 
-const props = defineProps<{ space: SpaceVO }>()
+const props = defineProps<{ space?: SpaceVO }>()
 const emit = defineEmits<{ uploaded: [] }>()
 
 const NAME_LIMIT = 128
@@ -32,15 +32,17 @@ const activeId = ref('')
 const submitting = ref(false)
 const submitMessage = ref('')
 
+const uploadTarget = computed(() => props.space ? { spaceId: props.space.id } : {})
+
 const { items, running, enqueue, run } = useUploadQueue<PictureVO>({
-  upload: (file) => pictureApi.upload(file, { spaceId: props.space.id, picName: defaultNameFor(file) }),
+  upload: (file) => pictureApi.upload(file, { ...uploadTarget.value, picName: defaultNameFor(file) }),
   onUploaded: (item, picture) => addDraft(picture, item.id)
 })
 
 const quotaFull = computed(
   () =>
-    (props.space.totalCount ?? 0) >= (props.space.maxCount ?? Number.POSITIVE_INFINITY) ||
-    (props.space.totalSize ?? 0) >= (props.space.maxSize ?? Number.POSITIVE_INFINITY)
+    (props.space?.totalCount ?? 0) >= (props.space?.maxCount ?? Number.POSITIVE_INFINITY) ||
+    (props.space?.totalSize ?? 0) >= (props.space?.maxSize ?? Number.POSITIVE_INFINITY)
 )
 const uploadDisabled = computed(() => quotaFull.value || running.value || submitting.value)
 const uploading = computed(() =>
@@ -119,7 +121,7 @@ function toggleUrlMode(): void {
 }
 
 async function handleFiles(files: File[]): Promise<void> {
-  if (uploadDisabled.value || !props.space.id || files.length === 0) return
+  if (uploadDisabled.value || props.space?.id === '' || files.length === 0) return
   const before = drafts.value.length
   enqueue(files)
   await run()
@@ -215,7 +217,7 @@ async function submitUrl(): Promise<void> {
 
   urlSubmitting.value = true
   try {
-    const payload: PictureUploadUrlRequest = { fileUrl, spaceId: props.space.id }
+    const payload: PictureUploadUrlRequest = { fileUrl, ...uploadTarget.value }
     const picture = await pictureApi.uploadByUrl(payload)
     addDraft(picture, `url-${picture.id}`)
     url.value = ''

@@ -170,7 +170,7 @@ export interface PictureEditRequest {
 
 /** 本地文件上传字段；文件本身走 multipart `file`。 */
 export interface PictureUploadFileRequest {
-  spaceId: string
+  spaceId?: string
   picName?: string
 }
 
