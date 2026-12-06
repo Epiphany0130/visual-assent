@@ -13,6 +13,7 @@ vi.mock('@/api/pictures', () => ({
     remove: vi.fn(),
     update: vi.fn(),
     upload: vi.fn(),
+    uploadByUrl: vi.fn(),
     review: vi.fn(),
     batchReview: vi.fn(),
     batchFetch: vi.fn()
@@ -103,6 +104,21 @@ describe('AdminPicturesView', () => {
     await flushPromises()
 
     expect(pictureApi.upload).toHaveBeenCalledWith(file, { picName: '公共素材' })
+    expect(pictureApi.adminListPage).toHaveBeenCalledTimes(2)
+  })
+
+  it('uploads a URL to the public gallery and refreshes the list', async () => {
+    vi.mocked(pictureApi.uploadByUrl).mockResolvedValue({ ...pending, reviewStatus: 1 })
+    const wrapper = await mountView()
+    const fileUrl = 'https://example.com/picture.jpg'
+
+    await wrapper.get('[data-test="open-public-upload"]').trigger('click')
+    await wrapper.get('[data-test="upload-url-toggle"]').trigger('click')
+    await wrapper.get('[data-test="upload-url"]').setValue(fileUrl)
+    await wrapper.get('[data-test="upload-url-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(pictureApi.uploadByUrl).toHaveBeenCalledWith({ fileUrl })
     expect(pictureApi.adminListPage).toHaveBeenCalledTimes(2)
   })
 
