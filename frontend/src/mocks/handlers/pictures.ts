@@ -23,7 +23,7 @@ interface PictureListBody extends PictureQueryRequest {
 }
 
 const MAX_PAGE_SIZE = 20
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 const SIMILAR_PICTURE_IDS = ['p02', 'p05', 'p08', 'p11', 'p14']
 
 /** 与后端 CIEDE2000 阈值 22 大致等价的 RGB 距离阈值，仅用于 mock。 */
@@ -464,7 +464,7 @@ export const pictureHandlers = [
     if (files.length === 0) return fail(40000, '上传文件不能为空')
     if (files.some((file) => file.size === 0)) return fail(40000, '上传文件不能为空')
     if (files.some((file) => file.size > MAX_UPLOAD_BYTES)) {
-      return fail(40000, '文件超过 10 MB')
+      return fail(40000, '文件超过 20 MB')
     }
 
     const projectName = stringField(form.get('projectName')) ?? '未命名项目'
@@ -489,7 +489,7 @@ export const pictureHandlers = [
 
     const file = form.get('file')
     if (!isFileLike(file) || file.size === 0) return fail(40000, '上传文件不能为空')
-    if (file.size > MAX_UPLOAD_BYTES) return fail(40000, '文件超过 10 MB')
+    if (file.size > MAX_UPLOAD_BYTES) return fail(40000, '文件超过 20 MB')
     const picName = stringField(form.get('picName')) ?? '上传图片'
     return ok(saveUploadedPicture(file, spaceId, picName, session))
   }),

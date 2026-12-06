@@ -81,10 +81,22 @@ describe('useUploadQueue', () => {
     expect(queue.items.value[1]?.error).toBeUndefined()
   })
 
-  it('marks files over the 10 MB limit as error without uploading them', async () => {
+  it('uploads a file exactly at the 20 MB limit', async () => {
     const upload = vi.fn(() => Promise.resolve('ok'))
     const queue = useUploadQueue({ upload })
-    const giant = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'giant.png', {
+    const file = new File([new Uint8Array(20 * 1024 * 1024)], 'boundary.png', { type: 'image/png' })
+
+    queue.enqueue([file])
+    await queue.run()
+
+    expect(upload).toHaveBeenCalledOnce()
+    expect(queue.items.value[0]?.status).toBe('success')
+  })
+
+  it('marks files over the 20 MB limit as error without uploading them', async () => {
+    const upload = vi.fn(() => Promise.resolve('ok'))
+    const queue = useUploadQueue({ upload })
+    const giant = new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'giant.png', {
       type: 'image/png'
     })
 
@@ -92,7 +104,7 @@ describe('useUploadQueue', () => {
     await flushPromises()
 
     expect(queue.items.value[0]?.status).toBe('error')
-    expect(queue.items.value[0]?.error).toBe('文件超过 10 MB')
+    expect(queue.items.value[0]?.error).toBe('文件超过 20 MB')
 
     await queue.run()
     expect(upload).not.toHaveBeenCalled()

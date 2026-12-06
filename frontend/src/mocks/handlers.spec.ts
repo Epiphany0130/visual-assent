@@ -202,13 +202,13 @@ describe('mock picture upload api', () => {
   it('rejects an oversized file without creating a picture', async () => {
     await loginDemo()
     const before = mockPictures.length
-    const form = uploadForm('giant.png', 10 * 1024 * 1024 + 1)
+    const form = uploadForm('giant.png', 20 * 1024 * 1024 + 1)
 
     const res = await fetch('http://localhost/api/picture/upload', { method: 'POST', body: form })
     const body = await res.json()
 
     expect(body.code).toBe(40000)
-    expect(body.message).toContain('10 MB')
+    expect(body.message).toContain('20 MB')
     expect(mockPictures).toHaveLength(before)
   })
 

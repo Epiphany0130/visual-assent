@@ -233,7 +233,7 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| file | File | ✅* | 图片文件（与 fileUrl 二选一），Spring 限制 10 MB |
+| file | File | ✅* | 图片文件（与 fileUrl 二选一），本地文件上限 20 MiB |
 | id | Long | | 图片 id（传则覆盖更新） |
 | fileUrl | String | ✅* | 图片 URL（与 file 二选一） |
 | picName | String | | 图片名称 |
