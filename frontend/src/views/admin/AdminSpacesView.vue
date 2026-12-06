@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import type { LevelInfo, SpaceVO } from '@/api/types'
 import { spaceApi } from '@/api/spaces'
 import AppEmpty from '@/components/base/AppEmpty.vue'
@@ -395,6 +396,12 @@ onMounted(() => {
             </td>
             <td>
               <div class="space-actions">
+                <RouterLink
+                  class="admin-btn space-action"
+                  :to="{ name: 'space-detail', params: { id: space.id }, query: { from: 'admin-spaces' } }"
+                >
+                  进入空间
+                </RouterLink>
                 <button
                   type="button"
                   class="admin-btn space-action"

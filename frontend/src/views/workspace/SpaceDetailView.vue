@@ -53,6 +53,10 @@ const deleteError = ref('')
 let requestId = 0
 
 const spaceId = computed(() => String(route.params.id ?? ''))
+const fromAdminSpaces = computed(() =>
+  route.query?.from === 'admin-spaces' && store.user?.userRole === 'admin'
+)
+const spaceListRoute = computed(() => ({ name: fromAdminSpaces.value ? 'admin-spaces' : 'spaces' }))
 const canViewPictures = computed(() => hasPermission(space.value?.permissionList, 'picture:view'))
 const isOwnerOrAdmin = computed(() => {
   const ownerId = space.value?.userId
@@ -126,7 +130,7 @@ async function confirmDelete(): Promise<void> {
   try {
     await spaceApi.remove(spaceId.value)
     deleteOpen.value = false
-    await router.push({ name: 'spaces' })
+    await router.push(spaceListRoute.value)
   } catch (cause) {
     deleteOpen.value = false
     deleteError.value = toMessage(cause, '删除空间失败，请稍后重试')
@@ -159,9 +163,9 @@ onBeforeUnmount(() => {
   <section class="space-detail">
     <RouterLink
       class="space-detail__back"
-      :to="{ name: 'spaces' }"
+      :to="spaceListRoute"
     >
-      ← 我的空间
+      ← {{ fromAdminSpaces ? '空间管理' : '我的空间' }}
     </RouterLink>
 
     <AppSkeleton
