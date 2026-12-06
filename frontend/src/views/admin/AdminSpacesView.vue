@@ -60,7 +60,7 @@ function typeLabel(value?: number): string {
 }
 
 function ownerLabel(space: SpaceVO): string {
-  return space.user?.userName || space.user?.userAccount || space.userId || '未知'
+  return space.user?.userName || space.user?.userAccount || '未知'
 }
 
 function formatSize(bytes?: number): string {
@@ -249,7 +249,7 @@ onMounted(() => {
         >
       </label>
       <label class="admin-field">
-        <span>Owner ID</span>
+        <span>创建人 ID</span>
         <input
           v-model="ownerQuery"
           data-test="space-search-owner"
@@ -356,7 +356,7 @@ onMounted(() => {
         <thead>
           <tr>
             <th>空间</th>
-            <th>Owner</th>
+            <th>创建人</th>
             <th>等级</th>
             <th>类型</th>
             <th>用量</th>
