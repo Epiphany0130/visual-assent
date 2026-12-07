@@ -9,31 +9,25 @@ public final class Curation {
     private Curation() {}
 
     public record Pick(String id, String note, String difference) {}
-    public record Selection(List<Pick> matches, List<Pick> similar) {}
 
-    public static Selection select(List<Pick> ranked, Set<String> candidates, Set<String> exact, int count) {
-        List<Pick> matches = new ArrayList<>();
-        List<Pick> similar = new ArrayList<>();
+    public static List<Pick> select(List<Pick> ranked, Set<String> candidates,
+                                    Set<String> preferredDimensions, int count) {
+        List<Pick> selected = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (Pick pick : ranked) {
+            if (selected.size() >= count) break;
             if (pick == null || pick.id() == null || !candidates.contains(pick.id())
                     || pick.note() == null || pick.note().isBlank() || !seen.add(pick.id())) {
                 continue;
             }
-            String note = truncate(pick.note(), 100);
-            String difference = pick.difference() == null ? "匹配程度未确认" : pick.difference().strip();
-            if (difference.isEmpty() && exact.contains(pick.id())) {
-                if (matches.size() < count) {
-                    matches.add(new Pick(pick.id(), note, ""));
-                }
-            } else {
-                if (difference.isEmpty()) {
-                    difference = "方向或尺寸与要求不同";
-                }
-                similar.add(new Pick(pick.id(), note, truncate(difference, 100)));
+            String note = truncate(pick.note().strip(), 100);
+            String difference = pick.difference() == null ? "" : pick.difference().strip();
+            if (difference.isEmpty() && !preferredDimensions.contains(pick.id())) {
+                difference = "方向或尺寸与要求不同";
             }
+            selected.add(new Pick(pick.id(), note, truncate(difference, 100)));
         }
-        return new Selection(matches, similar.stream().limit(count - matches.size()).toList());
+        return selected;
     }
 
     public static String truncate(String text, int limit) {

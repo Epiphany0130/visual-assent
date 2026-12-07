@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('curates public photos, opts into similar results and reopens the saved PNG-ready board', async ({ page }) => {
+test('curates public photos, includes useful similar results automatically and reopens the saved PNG-ready board', async ({ page }) => {
   await page.goto('/login')
   await page.getByLabel('账号').fill('demo')
   await page.getByLabel('密码').fill('12345678')
@@ -15,11 +15,8 @@ test('curates public photos, opts into similar results and reopens the saved PNG
   await page.getByRole('button', { name: '找 8 张冷色调、有建筑线条的横图，排成发布会主视觉看板' }).click()
   await page.getByRole('button', { name: '生成看板' }).click()
   const board = page.getByRole('region', { name: '策展看板' })
-  const supplement = board.getByRole('button', { name: /补 \d+ 张相似图/ })
-  await expect(supplement).toBeVisible()
-  await expect(board.getByText('相似图 ·', { exact: false })).toHaveCount(0)
-  await supplement.click()
   await expect(board.locator('.annotation')).toHaveCount(8)
+  await expect(board.getByText('相似图 ·', { exact: false }).first()).toBeVisible()
   const notes = await board.locator('.annotation').allTextContents()
   await page.getByRole('button', { name: '保存看板' }).click()
   await expect(page).toHaveURL(/\/spaces\/boards\/.+/)

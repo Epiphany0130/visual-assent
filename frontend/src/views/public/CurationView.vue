@@ -30,7 +30,6 @@ let loadVersion = 0
 let variantVersion = 0
 
 const archive = computed(() => route.name === 'curation-boards' && !route.params.id)
-const exactCount = computed(() => board.value?.matches.filter(tile => !tile.difference).length ?? 0)
 const shortfall = computed(() => Math.max(0, (board.value?.count ?? 0) - (board.value?.matches.length ?? 0)))
 
 watch(() => route.fullPath, async () => {
@@ -87,7 +86,7 @@ async function search() {
   try {
     const result = await curationApi.search(input)
     if (version === loadVersion) {
-      board.value = result
+      board.value = includeSimilar(result)
       generationKey.value++
     }
   } catch (cause) {
@@ -238,15 +237,7 @@ async function generate() {
     >
       <h2>{{ board.prompt }}</h2>
       <p v-if="!board.id && shortfall">
-        找到 {{ exactCount }} 张符合要求的图。还差 {{ shortfall }} 张。
-        <button
-          v-if="board.similar.length"
-          type="button"
-          :disabled="!!busy"
-          @click="board = includeSimilar(board)"
-        >
-          补 {{ board.similar.length }} 张相似图
-        </button>
+        {{ board.matches.length ? `找到 ${board.matches.length} 张可能适用的图片，还差 ${shortfall} 张。` : '图库里暂未找到相关素材。' }}
       </p>
       <div
         :key="generationKey"

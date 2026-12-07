@@ -7,22 +7,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CurationTest {
     @Test
-    void ignoresInventedAndDuplicateIdsAndKeepsSimilarSeparate() {
+    void keepsUsefulAlternativesInRankedOrderAndIgnoresInvalidIds() {
         var ranked = List.of(
                 new Curation.Pick("invented", "不存在", ""),
                 new Curation.Pick("2", "冷色", "缺少建筑线条"),
                 new Curation.Pick("1", "冷色建筑", ""),
                 new Curation.Pick("1", "重复", ""));
-        var selection = Curation.select(ranked, Set.of("1", "2"), Set.of("1", "2"), 8);
-        assertEquals(List.of("1"), selection.matches().stream().map(Curation.Pick::id).toList());
-        assertEquals(List.of("2"), selection.similar().stream().map(Curation.Pick::id).toList());
+        var selection = Curation.select(ranked, Set.of("1", "2"), Set.of("1", "2"), 2);
+        assertEquals(List.of("2", "1"), selection.stream().map(Curation.Pick::id).toList());
+        assertEquals("缺少建筑线条", selection.getFirst().difference());
     }
 
     @Test
-    void neverTreatsWrongDimensionsAsExact() {
+    void includesUsablePicturesAndMarksDifferentDimensions() {
         var selection = Curation.select(List.of(new Curation.Pick("2", "冷色", "")),
                 Set.of("2"), Set.of(), 8);
-        assertEquals(0, selection.matches().size());
-        assertEquals("方向或尺寸与要求不同", selection.similar().getFirst().difference());
+        assertEquals(1, selection.size());
+        assertEquals("方向或尺寸与要求不同", selection.getFirst().difference());
     }
 }
