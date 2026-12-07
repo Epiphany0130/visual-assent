@@ -476,7 +476,7 @@ onBeforeUnmount(() => {
           :disabled="submitDisabled"
           @click="submit()"
         >
-          {{ submitLabel }}{{ submitting ? '' : ' · 10 分' }}
+          {{ submitLabel }}{{ submitting ? '' : ' · 30 分' }}
         </button>
         <p class="ai__hint">
           生成完成后可选择保存位置。保存时自动分析需 1 分，余额不足时跳过分析。
@@ -655,7 +655,7 @@ onBeforeUnmount(() => {
                 :disabled="submitting || isActive"
                 @click="generateAgain"
               >
-                再次生成 · 10 分
+                再次生成 · 30 分
               </button>
             </div>
             <div
@@ -676,7 +676,7 @@ onBeforeUnmount(() => {
                 :disabled="submitting || isActive"
                 @click="generateAgain"
               >
-                再次生成 · 10 分
+                再次生成 · 30 分
               </button>
             </div>
             <div

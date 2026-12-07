@@ -37,13 +37,14 @@ class CreditServiceTest {
 
     @Test
     void reservesBeforeWorkAndRefundsOnlyOnce() {
-        String edit = credits.reserve(7L, CreditService.Action.EDIT);
+        String edit = credits.reserve(7L, CreditService.Action.GENERATE);
+        credits.reserve(7L, CreditService.Action.EXPAND);
         assertEquals(0, credits.overview(7L).available());
         assertThrows(BusinessException.class, () -> credits.reserve(7L, CreditService.Action.GENERATE));
         credits.finish(edit, false);
         credits.finish(edit, false);
-        assertEquals(20, credits.overview(7L).available());
-        assertEquals(20, credits.overview(8L).available());
+        assertEquals(30, credits.overview(7L).available());
+        assertEquals(60, credits.overview(8L).available());
     }
 
     @Test
@@ -53,20 +54,21 @@ class CreditServiceTest {
         String first = credits.reserve(7L, CreditService.Action.GENERATE);
         credits.finish(first, true);
         String second = credits.reserve(7L, CreditService.Action.EDIT);
-        assertEquals(90, credits.overview(7L).purchased());
+        assertEquals(30, credits.overview(7L).purchased());
         var nextMonth = at("2026-12-31T16:00:00Z");
         nextMonth.finish(second, false);
-        assertEquals(20, nextMonth.overview(7L).gift());
+        assertEquals(60, nextMonth.overview(7L).gift());
         assertEquals(100, nextMonth.overview(7L).purchased());
     }
 
     @Test
     void failedOperationRefundsAndInsufficientBalanceDoesNotCallProvider() {
-        assertThrows(IllegalStateException.class, () -> credits.charge(7L, CreditService.Action.EDIT, () -> {
+        assertThrows(IllegalStateException.class, () -> credits.charge(7L, CreditService.Action.EXPAND, () -> {
             throw new IllegalStateException("provider failed");
         }));
-        assertEquals(20, credits.overview(7L).available());
-        credits.charge(7L, CreditService.Action.EDIT, () -> "image");
+        assertEquals(60, credits.overview(7L).available());
+        credits.charge(7L, CreditService.Action.EXPAND, () -> "image");
+        credits.reserve(7L, CreditService.Action.GENERATE);
         assertThrows(BusinessException.class, () -> credits.charge(7L, CreditService.Action.PROMPT, () -> {
             fail("provider must not be called");
             return null;
@@ -75,7 +77,8 @@ class CreditServiceTest {
 
     @Test
     void skippingAnUnaffordableAnalysisDoesNotRollBackTheCaller() {
-        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.GENERATE);
+        credits.reserve(7L, CreditService.Action.EXPAND);
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             assertThrows(BusinessException.class, () -> credits.reserve(7L, CreditService.Action.IMAGE_ANALYSIS));
             assertFalse(status.isRollbackOnly());
@@ -89,20 +92,21 @@ class CreditServiceTest {
         String reservation = credits.reserve(7L, CreditService.Action.GENERATE);
         credits.linkTask(reservation, 32L);
         var later = at("2026-12-15T02:00:00Z");
-        assertEquals(20, later.overview(7L).available());
+        assertEquals(60, later.overview(7L).available());
         assertFalse(later.finish(reservation, true));
-        assertEquals(20, later.overview(7L).available());
+        assertEquals(60, later.overview(7L).available());
         assertEquals(3, jdbc.queryForObject("SELECT status FROM ai_generate_task WHERE id = 32", Integer.class));
     }
 
     @Test
     void simultaneousRequestsCannotOverspend() throws Exception {
+        credits.reserve(7L, CreditService.Action.GENERATE);
         var start = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             java.util.concurrent.Callable<Boolean> reserve = () -> {
                 start.await();
                 try {
-                    credits.reserve(7L, CreditService.Action.EDIT);
+                    credits.reserve(7L, CreditService.Action.EXPAND);
                     return true;
                 } catch (BusinessException insufficient) {
                     assertEquals(40200, insufficient.getCode());
@@ -115,6 +119,19 @@ class CreditServiceTest {
             assertNotEquals(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
         }
         assertEquals(0, credits.overview(7L).available());
+    }
+
+    @Test
+    void upgradesExistingPurchasedCreditsAndPendingRefundsOnlyOnce() {
+        jdbc.update("INSERT INTO credit_account VALUES (7, '2026-12', 10, 47, 1)");
+        jdbc.update("""
+                INSERT INTO credit_entry (id, user_id, action, state, gift_month, gift_points, purchased_points)
+                VALUES ('legacy-hold', 7, 'EDIT', 'PENDING', '2026-12', 0, 3)
+                """);
+        assertTrue(credits.finish("legacy-hold", false));
+        assertEquals(50, credits.overview(7L).gift());
+        assertEquals(500, credits.overview(7L).purchased());
+        assertEquals(550, credits.overview(7L).available());
     }
 
     private CreditService at(String instant) {

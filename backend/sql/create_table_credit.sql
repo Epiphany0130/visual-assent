@@ -2,7 +2,8 @@ CREATE TABLE IF NOT EXISTS credit_account (
     user_id BIGINT PRIMARY KEY,
     gift_month CHAR(7) NOT NULL,
     gift_balance INT NOT NULL,
-    purchased_balance INT NOT NULL DEFAULT 0
+    purchased_balance INT NOT NULL DEFAULT 0,
+    pricing_version INT NOT NULL DEFAULT 2
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS credit_entry (

@@ -25,12 +25,15 @@ import java.util.function.Supplier;
 
 @Service
 public class CreditService {
-    private static final int MONTHLY_GIFT = 20;
+    private static final int MONTHLY_GIFT = 60;
+    private static final int PREVIOUS_MONTHLY_GIFT = 20;
+    private static final int PURCHASED_CONVERSION = 10;
+    private static final int PRICING_VERSION = 2;
     private static final Duration HOLD_DURATION = Duration.ofHours(1);
     private static final ZoneId PLAN_ZONE = ZoneId.of("Asia/Shanghai");
 
     public enum Action {
-        GENERATE("生图", 10), EDIT("整图编辑", 20), EXPAND("扩图", 10),
+        GENERATE("生图", 30), EDIT("整图编辑", 100), EXPAND("扩图", 30),
         PROMPT("提示词优化", 1), CURATION("AI 策展", 3), IMAGE_SEARCH("以图搜图", 2),
         IMAGE_ANALYSIS("上传分析、标签与 OCR", 1);
 
@@ -47,7 +50,7 @@ public class CreditService {
     public record Entry(String action, String state, int points, Instant createdAt) {}
     public record Overview(String userId, int available, int gift, int purchased, int monthlyGift,
                            String giftExpiresAt, List<Price> prices, List<Entry> history) {}
-    private record Wallet(String month, int gift, int purchased) {}
+    private record Wallet(String month, int gift, int purchased, int pricingVersion) {}
     private record Reservation(String id, long userId, String month, int gift, int purchased, Long taskId) {}
 
     private final JdbcTemplate jdbc;
@@ -129,11 +132,12 @@ public class CreditService {
 
     public boolean finish(String id, boolean success) {
         return Boolean.TRUE.equals(transactions.execute(status -> {
+            long userId = jdbc.queryForObject("SELECT user_id FROM credit_entry WHERE id = ?", Long.class, id);
+            Wallet wallet = lockWallet(userId);
             Reservation entry = jdbc.queryForObject("""
                     SELECT id, user_id, gift_month, gift_points, purchased_points, task_id
-                    FROM credit_entry WHERE id = ?
+                    FROM credit_entry WHERE id = ? FOR UPDATE
                     """, (row, index) -> readReservation(row), id);
-            Wallet wallet = lockWallet(entry.userId());
             int changed = jdbc.update("""
                     UPDATE credit_entry SET state = ? WHERE id = ? AND state = 'PENDING'
                     """, success ? "SPENT" : "REFUNDED", id);
@@ -150,7 +154,7 @@ public class CreditService {
                 UPDATE credit_account SET gift_balance = gift_balance + ?,
                     purchased_balance = purchased_balance + ? WHERE user_id = ?
                 """, gift, entry.purchased(), entry.userId());
-        return new Wallet(wallet.month(), wallet.gift() + gift, wallet.purchased() + entry.purchased());
+        return new Wallet(wallet.month(), wallet.gift() + gift, wallet.purchased() + entry.purchased(), wallet.pricingVersion());
     }
 
     private Reservation readReservation(ResultSet row) throws SQLException {
@@ -209,18 +213,21 @@ public class CreditService {
     private Wallet lockWallet(long userId) {
         String month = YearMonth.now(clock.withZone(PLAN_ZONE)).toString();
         jdbc.update("""
-                INSERT INTO credit_account (user_id, gift_month, gift_balance)
-                VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE user_id = user_id
-                """, userId, month, MONTHLY_GIFT);
+                INSERT INTO credit_account (user_id, gift_month, gift_balance, pricing_version)
+                VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE user_id = user_id
+                """, userId, month, MONTHLY_GIFT, PRICING_VERSION);
         Wallet wallet = jdbc.queryForObject("""
-                SELECT gift_month, gift_balance, purchased_balance FROM credit_account
+                SELECT gift_month, gift_balance, purchased_balance, pricing_version FROM credit_account
                 WHERE user_id = ? FOR UPDATE
                 """, (row, index) -> new Wallet(row.getString("gift_month"),
-                row.getInt("gift_balance"), row.getInt("purchased_balance")), userId);
+                row.getInt("gift_balance"), row.getInt("purchased_balance"), row.getInt("pricing_version")), userId);
+        if (wallet.pricingVersion() < PRICING_VERSION) {
+            wallet = upgradePricing(userId, wallet, month);
+        }
         if (wallet.month().compareTo(month) < 0) {
             jdbc.update("UPDATE credit_account SET gift_month = ?, gift_balance = ? WHERE user_id = ?",
                     month, MONTHLY_GIFT, userId);
-            wallet = new Wallet(month, MONTHLY_GIFT, wallet.purchased());
+            wallet = new Wallet(month, MONTHLY_GIFT, wallet.purchased(), wallet.pricingVersion());
         }
         var overdue = jdbc.query("""
                 SELECT id, user_id, gift_month, gift_points, purchased_points, task_id
@@ -243,4 +250,19 @@ public class CreditService {
         }
         return wallet;
     }
+
+    private Wallet upgradePricing(long userId, Wallet wallet, String month) {
+        int gift = wallet.gift() + (wallet.month().equals(month) ? MONTHLY_GIFT - PREVIOUS_MONTHLY_GIFT : 0);
+        int purchased = Math.multiplyExact(wallet.purchased(), PURCHASED_CONVERSION);
+        jdbc.update("""
+                UPDATE credit_entry SET purchased_points = purchased_points * ?
+                WHERE user_id = ? AND state = 'PENDING'
+                """, PURCHASED_CONVERSION, userId);
+        jdbc.update("""
+                UPDATE credit_account SET gift_balance = ?, purchased_balance = ?, pricing_version = ?
+                WHERE user_id = ?
+                """, gift, purchased, PRICING_VERSION, userId);
+        return new Wallet(wallet.month(), gift, purchased, PRICING_VERSION);
+    }
+
 }

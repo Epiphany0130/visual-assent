@@ -11,7 +11,7 @@ const loadError = ref('')
 const updating = ref(false)
 const confirmation = ref('')
 const rechargeError = ref('')
-const form = ref({ userId: '', points: 100, reference: '' })
+const form = ref({ userId: '', points: 1000, reference: '' })
 
 const states: Record<string, string> = {
   PENDING: '已冻结',
@@ -123,7 +123,7 @@ onMounted(load)
           联系管理员充值
         </h2>
         <p class="credits__offer">
-          ¥10 / 100 积分
+          ¥10 / 1000 积分
         </p>
         <p>邮件里请附上你的用户编号和需要充值的积分数量。管理员确认后手动入账。</p>
         <p v-if="overview">

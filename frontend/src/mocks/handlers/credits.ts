@@ -4,9 +4,9 @@ import { mockUsers } from '../data/users'
 import { getMockSession } from '../session'
 
 const prices: CreditPrice[] = [
-  { action: 'GENERATE', label: '生图', points: 10 },
-  { action: 'EDIT', label: '整图编辑', points: 20 },
-  { action: 'EXPAND', label: '扩图', points: 10 },
+  { action: 'GENERATE', label: '生图', points: 30 },
+  { action: 'EDIT', label: '整图编辑', points: 100 },
+  { action: 'EXPAND', label: '扩图', points: 30 },
   { action: 'PROMPT', label: '提示词优化', points: 1 },
   { action: 'CURATION', label: 'AI 策展', points: 3 },
   { action: 'IMAGE_SEARCH', label: '以图搜图', points: 2 },
@@ -31,10 +31,10 @@ export const creditHandlers = [
     const nextMonth = new Date(Date.UTC(chinaTime.getUTCFullYear(), chinaTime.getUTCMonth() + 1, 1))
     const data: CreditOverview = {
       userId: user.id,
-      available: 20 + purchased,
-      gift: 20,
+      available: 60 + purchased,
+      gift: 60,
       purchased,
-      monthlyGift: 20,
+      monthlyGift: 60,
       giftExpiresAt: `${nextMonth.toISOString().slice(0, 10)}T00:00:00+08:00`,
       prices,
       history: history.slice(0, 30)
