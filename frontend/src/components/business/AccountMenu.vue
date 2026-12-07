@@ -241,6 +241,15 @@ watch(() => route.fullPath, close)
           我的空间
         </RouterLink>
         <RouterLink
+          role="menuitem"
+          class="account-menu__item"
+          :to="{ name: 'credits' }"
+          data-test="credits"
+          @click="close"
+        >
+          积分与充值
+        </RouterLink>
+        <RouterLink
           v-if="store.isAdmin"
           role="menuitem"
           data-test="admin"

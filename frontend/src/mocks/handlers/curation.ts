@@ -116,13 +116,15 @@ export const curationHandlers = [
     const { picks, ...board } = snapshot
     return ok({ ...board, matches: picks.map(tile), similar: [] })
   }),
-  http.post('*/api/curation/collect/:id', ({ params }) => {
+  http.post('*/api/curation/collect/:id', ({ params, request }) => {
     const user = getMockSession()
     if (!user) return fail(40100, '请先登录')
     const photo = publicPictures().find(item => item.id === params.id)
     if (!photo) return fail(40400, '公共图片不存在')
-    const space = mockSpaces.find(item => item.userId === user.id && item.spaceType === 0)
-    if (!space) return fail(40400, '请先在我的空间创建私有空间')
+    const spaceId = new URL(request.url).searchParams.get('spaceId')
+    if (!spaceId) return fail(40000, '请选择私有空间')
+    const space = mockSpaces.find(item => item.id === spaceId && item.userId === user.id && item.spaceType === 0)
+    if (!space) return fail(40400, '所选私有空间不可用')
     const size = photo.picSize ?? 0
     if ((space.totalCount ?? 0) >= (space.maxCount ?? 0)
         || (space.totalSize ?? 0) + size > (space.maxSize ?? 0)) {

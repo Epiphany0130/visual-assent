@@ -17,6 +17,7 @@ import com.guyuqi.backend.exception.ThrowUtils;
 import com.guyuqi.backend.manager.CosManager;
 import com.guyuqi.backend.model.dto.file.UploadPictureResult;
 import com.guyuqi.backend.service.AiService;
+import com.guyuqi.backend.service.CreditService;
 import com.guyuqi.backend.utils.ColorSimilarUtils;
 import com.qcloud.cos.exception.CosServiceException;
 import com.qcloud.cos.model.PutObjectResult;
@@ -51,6 +52,9 @@ public abstract class PictureUploadTemplate {
     @Resource
     private AiService aiService;
 
+    @Resource
+    private CreditService credits;
+
     /**
      * 模板方法 定义上传流程
      *
@@ -71,6 +75,11 @@ public abstract class PictureUploadTemplate {
      * @return 图片上传结果
      */
     public UploadPictureResult uploadPicture(Object inputSource, String uploadPathPrefix, String watermarkText) {
+        return uploadPicture(inputSource, uploadPathPrefix, watermarkText, null);
+    }
+
+    public UploadPictureResult uploadPicture(Object inputSource, String uploadPathPrefix,
+                                             String watermarkText, Long analysisUserId) {
         // 校验图片
         validPicture(inputSource);
         // 图片上传地址
@@ -104,17 +113,12 @@ public abstract class PictureUploadTemplate {
                 }
                 // 封装压缩图的返回结果
                 result = buildResult(originFilename, compressedCiobject, thumbnailCiObject);
-                // 自动获取图片标签
-                List<String> labels = cosManager.detectImageLabel(uploadPath);
-                result.setTags(JSONUtil.toJsonStr(labels));
-                // OCR 文字识别
-                String ocrText = cosManager.recognizeText(uploadPath);
-                result.setOcrResult(ocrText);
             } else {
                 result = buildResult(imageInfo, originFilename, file, uploadPath);
             }
 
-            Map<String, String> aiInsight = aiService.analyzeImage(file, result.getUrl());
+            Map<String, String> aiInsight = analysisUserId == null ? Map.of()
+                    : analyzeUpload(analysisUserId, file, uploadPath, result, CollUtil.isNotEmpty(objectList));
             // AI 不可用或返回非法颜色时，仍以本地量化结果支持按色检索。
             String dominantColorHex = ColorSimilarUtils.normalizeHex(aiInsight.get("dominantHex"));
             if (dominantColorHex == null) {
@@ -138,6 +142,28 @@ public abstract class PictureUploadTemplate {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "上传失败");
         } finally {
             this.deleteTempFile(file);
+        }
+    }
+
+    private Map<String, String> analyzeUpload(long userId, File file, String key,
+                                              UploadPictureResult result, boolean hasProcessedImage) {
+        try {
+            return credits.charge(userId, CreditService.Action.IMAGE_ANALYSIS, () -> {
+                if (hasProcessedImage) {
+                    List<String> labels = cosManager.detectImageLabel(key);
+                    if (!labels.isEmpty()) {
+                        result.setTags(JSONUtil.toJsonStr(labels));
+                    }
+                    result.setOcrResult(cosManager.recognizeText(key));
+                }
+                return aiService.analyzeImage(file, result.getUrl());
+            }, insight -> insight.containsKey("aiAnalysis")
+                    || StrUtil.isNotBlank(result.getTags()) || StrUtil.isNotBlank(result.getOcrResult()));
+        } catch (BusinessException e) {
+            if (e.getCode() != ErrorCode.INSUFFICIENT_CREDITS.getCode()) {
+                throw e;
+            }
+            return Map.of();
         }
     }
 

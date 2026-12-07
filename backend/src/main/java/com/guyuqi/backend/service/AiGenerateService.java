@@ -20,7 +20,7 @@ public interface AiGenerateService {
      * @param prompt 用户原始描述
      * @return 优化后的 prompt
      */
-    PromptOptimizeResponse optimizePrompt(String prompt);
+    PromptOptimizeResponse optimizePrompt(String prompt, long userId);
 
     /**
      * 提交图片生成任务（异步执行）

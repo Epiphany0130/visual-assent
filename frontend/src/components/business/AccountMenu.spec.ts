@@ -32,6 +32,7 @@ async function setup(user: LoginUserVO | null) {
       { path: '/', name: 'home', component: Stub },
       { path: '/gallery', name: 'gallery', component: Stub },
       { path: '/spaces', name: 'spaces', component: Stub },
+      { path: '/credits', name: 'credits', component: Stub },
       { path: '/admin', name: 'admin', component: Stub },
       { path: '/login', name: 'login', component: Stub },
       { path: '/register', name: 'register', component: Stub }
@@ -63,6 +64,7 @@ describe('AccountMenu', () => {
     await trigger.trigger('click')
     expect(wrapper.get('[data-test="spaces"]').text()).toBe('我的空间')
     expect(wrapper.get('[data-test="spaces"]').attributes('href')).toBe('/spaces')
+    expect(wrapper.get('[data-test="credits"]').attributes('href')).toBe('/credits')
     expect(wrapper.get('[data-test="logout"]').text()).toBe('登出')
     expect(wrapper.find('[data-test="admin"]').exists()).toBe(false)
   })

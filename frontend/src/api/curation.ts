@@ -20,7 +20,7 @@ export const curationApi = {
   open(id: string) {
     return request<Board>({ url: `/curation/boards/${encodeURIComponent(id)}` })
   },
-  collect(id: string) {
-    return request<string>({ url: `/curation/collect/${encodeURIComponent(id)}`, method: 'post' })
+  collect(id: string, spaceId: string) {
+    return request<string>({ url: `/curation/collect/${encodeURIComponent(id)}`, method: 'post', params: { spaceId } })
   }
 }

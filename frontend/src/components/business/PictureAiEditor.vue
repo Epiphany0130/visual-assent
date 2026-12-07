@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
         :disabled="busy || (mode === 'edit' && !prompt.trim())"
         @click="generate"
       >
-        {{ resultUrl ? '重新生成' : '生成预览' }}
+        {{ resultUrl ? '重新生成' : '生成预览' }} · {{ mode === 'expand' ? 10 : 20 }} 分
       </button>
       <button
         v-if="resultUrl"
@@ -235,6 +235,7 @@ onBeforeUnmount(() => {
         {{ saving ? '另存中…' : '另存为新素材' }}
       </button>
     </div>
+    <p v-if="resultUrl">另存时自动分析需 1 分，余额不足时跳过分析。</p>
   </div>
 </template>
 

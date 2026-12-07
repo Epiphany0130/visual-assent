@@ -1,10 +1,12 @@
 package com.guyuqi.backend.manager;
 
+import com.guyuqi.backend.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CosManagerSearchTest {
@@ -55,8 +57,13 @@ class CosManagerSearchTest {
     @Test
     void returnsEmptyWhenNoMatch() {
         assertTrue(CosManager.parseHybridSearchUris("{\"ImageResult\":[],\"RequestId\":\"x\"}").isEmpty());
-        assertTrue(CosManager.parseHybridSearchUris("").isEmpty());
-        assertTrue(CosManager.parseHybridSearchUris("not a response").isEmpty());
+    }
+
+    @Test
+    void rejectsAnInvalidResponseSoTheSearchCanRefund() {
+        assertThrows(BusinessException.class, () -> CosManager.parseHybridSearchUris(""));
+        assertThrows(BusinessException.class, () -> CosManager.parseHybridSearchUris("not a response"));
+        assertThrows(BusinessException.class, () -> CosManager.parseHybridSearchUris("{\"ImageResult\":true}"));
     }
 
     @Test

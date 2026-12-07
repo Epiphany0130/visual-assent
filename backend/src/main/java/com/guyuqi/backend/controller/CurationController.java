@@ -9,6 +9,8 @@ import com.guyuqi.backend.model.entity.Picture;
 import com.guyuqi.backend.model.entity.Space;
 import com.guyuqi.backend.model.enums.SpaceTypeEnum;
 import com.guyuqi.backend.service.CurationService;
+import com.guyuqi.backend.service.CreditService;
+import jakarta.annotation.Resource;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.service.SpaceService;
 import com.guyuqi.backend.service.UserService;
@@ -17,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/curation")
@@ -27,12 +30,16 @@ public class CurationController {
     private final PictureService pictures;
     private final SpaceService spaces;
 
+    @Resource
+    private CreditService credits;
+
     public record Prompt(String prompt) {}
 
     @PostMapping("/search")
     public BaseResponse<CurationService.Board> search(@RequestBody Prompt input, HttpServletRequest request) {
-        users.getLoginUser(request);
-        return ResultUtils.success(curation.curate(input.prompt()));
+        long userId = users.getLoginUser(request).getId();
+        return ResultUtils.success(credits.charge(userId, CreditService.Action.CURATION,
+                () -> curation.curate(input.prompt())));
     }
 
     @PostMapping("/boards")
@@ -51,13 +58,20 @@ public class CurationController {
     }
 
     @PostMapping("/collect/{id}")
-    public BaseResponse<String> collect(@PathVariable Long id, HttpServletRequest request) {
+    public BaseResponse<String> collect(@PathVariable Long id,
+                                        @RequestParam(name = "spaceId", required = false) Long spaceId,
+                                        HttpServletRequest request) {
         var user = users.getLoginUser(request);
+        if (spaceId == null || spaceId <= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请选择私有空间");
+        }
         Picture picture = pictures.getOne(CurationService.publicPictures().eq(Picture::getId, id));
         if (picture == null) throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "公共图片不存在");
-        Space space = spaces.lambdaQuery().eq(Space::getUserId, user.getId())
-                .eq(Space::getSpaceType, SpaceTypeEnum.PRIVATE.getValue()).one();
-        if (space == null) throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "请先在我的空间创建私有空间");
+        Space space = spaces.getById(spaceId);
+        if (space == null || !Objects.equals(space.getUserId(), user.getId())
+                || !Objects.equals(space.getSpaceType(), SpaceTypeEnum.PRIVATE.getValue())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "所选私有空间不可用");
+        }
         PictureUploadRequest upload = new PictureUploadRequest();
         upload.setSpaceId(space.getId());
         upload.setPicName(picture.getName());

@@ -188,7 +188,7 @@ async function generate() {
           class="primary"
           :disabled="!prompt.trim() || !!busy"
         >
-          生成看板
+          生成看板 · 3 分
         </button>
       </form>
       <div class="examples">

@@ -40,6 +40,9 @@ import SessionErrorBanner from '@/components/business/SessionErrorBanner.vue'
         >
           AI 生图
         </RouterLink>
+        <RouterLink class="workspace-sidebar__link" to="/credits">
+          积分与充值
+        </RouterLink>
       </nav>
     </aside>
 

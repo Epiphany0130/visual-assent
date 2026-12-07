@@ -456,20 +456,17 @@ public class CosManager {
      * @return 匹配图片的 COS URI 列表，按接口返回顺序排列
      */
     static List<String> parseHybridSearchUris(String body) {
-        if (StrUtil.isBlank(body)) {
-            return new ArrayList<>();
-        }
-        JSONObject root = parseResponseRoot(body);
+        JSONObject root = StrUtil.isBlank(body) ? null : parseResponseRoot(body);
         if (root == null) {
-            return new ArrayList<>();
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片检索服务返回了无效结果");
         }
         // XML 响应会多包一层 Response；JSON 响应没有这一层。
         JSONObject container = root.getJSONObject("Response") != null
                 ? root.getJSONObject("Response")
                 : root;
         Object imageResultObj = container.get("ImageResult");
-        if (imageResultObj == null) {
-            return new ArrayList<>();
+        if (imageResultObj == null && StrUtil.isNotBlank(container.getStr("RequestId"))) {
+            return List.of();
         }
         JSONArray imageResult;
         if (imageResultObj instanceof JSONArray array) {
@@ -478,7 +475,7 @@ public class CosManager {
             imageResult = new JSONArray();
             imageResult.add(object);
         } else {
-            return new ArrayList<>();
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片检索服务返回了无效结果");
         }
 
         List<String> resultUris = new ArrayList<>();

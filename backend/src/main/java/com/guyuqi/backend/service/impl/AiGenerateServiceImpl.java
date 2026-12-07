@@ -32,6 +32,7 @@ import com.guyuqi.backend.model.dto.log.LogAddRequest;
 import com.guyuqi.backend.model.vo.ai.AiGenerateTaskVO;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.service.AiGenerateService;
+import com.guyuqi.backend.service.CreditService;
 import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.service.UserService;
@@ -47,6 +48,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.File;
 import java.io.IOException;
@@ -107,6 +109,12 @@ public class AiGenerateServiceImpl implements AiGenerateService {
     @Resource
     private UserService userService;
 
+    @Resource
+    private CreditService credits;
+
+    @Resource
+    private TransactionTemplate transactions;
+
     private static final String SYSTEM_PROMPT = """
             你是一个专业的 AI 绘图 prompt 优化助手。你的任务是将用户简单的图片描述，优化为一段更详细、更专业的 AI 绘图 prompt。
 
@@ -131,8 +139,15 @@ public class AiGenerateServiceImpl implements AiGenerateService {
      * @return 优化后的 prompt
      */
     @Override
-    public PromptOptimizeResponse optimizePrompt(String prompt) {
+    public PromptOptimizeResponse optimizePrompt(String prompt, long userId) {
+        String optimized = credits.charge(userId, CreditService.Action.PROMPT,
+                () -> requestOptimizedPrompt(prompt), StrUtil::isNotBlank);
         PromptOptimizeResponse response = new PromptOptimizeResponse();
+        response.setOptimizedPrompt(StrUtil.blankToDefault(optimized, prompt));
+        return response;
+    }
+
+    private String requestOptimizedPrompt(String prompt) {
         try {
             ChatClient chatClient = chatClientBuilder.build();
 
@@ -144,8 +159,7 @@ public class AiGenerateServiceImpl implements AiGenerateService {
 
             if (result == null || result.isBlank()) {
                 log.warn("MiMO 返回空结果, prompt={}", prompt);
-                response.setOptimizedPrompt(prompt);
-                return response;
+                return null;
             }
 
             // 去除可能的 Markdown 代码块包裹
@@ -154,12 +168,11 @@ public class AiGenerateServiceImpl implements AiGenerateService {
                 optimized = optimized.replaceAll("^```[a-zA-Z]*\\n?", "").replaceAll("\\n?```$", "").strip();
             }
 
-            response.setOptimizedPrompt(optimized);
+            return optimized;
         } catch (Exception e) {
-            log.error("Prompt 优化失败, prompt={}", prompt, e);
-            response.setOptimizedPrompt(prompt);
+            log.error("Prompt 优化失败", e);
+            return null;
         }
-        return response;
     }
 
     /**
@@ -174,7 +187,7 @@ public class AiGenerateServiceImpl implements AiGenerateService {
     @Override
     public Long submitImageGenerateTask(Long userId, String prompt, Integer width, Integer height) {
         JSONObject params = new JSONObject().set("width", width).set("height", height);
-        return submitTask(userId, prompt, params);
+        return submitTask(userId, prompt, params, CreditService.Action.GENERATE);
     }
 
     @Override
@@ -223,7 +236,8 @@ public class AiGenerateServiceImpl implements AiGenerateService {
             dashScopeImageEditManager.checkConfiguration();
         }
         params.set("provider", imageEditProvider);
-        return submitTask(loginUser.getId(), prompt, params);
+        return submitTask(loginUser.getId(), prompt, params,
+                "expand".equals(request.mode()) ? CreditService.Action.EXPAND : CreditService.Action.EDIT);
     }
 
     private void validateExpansion(Integer width, Integer height, String ratio, String direction) {
@@ -239,15 +253,28 @@ public class AiGenerateServiceImpl implements AiGenerateService {
                 ErrorCode.PARAMS_ERROR, "扩展方向与目标比例不匹配");
     }
 
-    private Long submitTask(Long userId, String prompt, JSONObject params) {
+    private Long submitTask(Long userId, String prompt, JSONObject params, CreditService.Action action) {
         AiGenerateTask task = new AiGenerateTask();
         task.setUserId(userId);
         task.setOriginalPrompt(prompt);
         task.setOptimizedPrompt(prompt);
         task.setStatus(0);
-        task.setModelParams(params.toString());
-        aiGenerateTaskMapper.insert(task);
-        CompletableFuture.runAsync(() -> doGenerateImage(task.getId()));
+        transactions.executeWithoutResult(status -> {
+            String reservation = credits.reserve(userId, action);
+            params.set("creditReservation", reservation);
+            task.setModelParams(params.toString());
+            ThrowUtils.throwIf(aiGenerateTaskMapper.insert(task) != 1,
+                    ErrorCode.OPERATION_ERROR, "创建生图任务失败");
+            credits.linkTask(reservation, task.getId());
+        });
+        try {
+            CompletableFuture.runAsync(() -> doGenerateImage(task.getId()));
+        } catch (RuntimeException rejected) {
+            task.setStatus(3);
+            task.setErrorMsg("图片任务提交失败，请稍后重试");
+            settleTask(task);
+            throw rejected;
+        }
 
         // 记录 AI 生图提交日志
         LogAddRequest logAddRequest = new LogAddRequest();
@@ -257,7 +284,11 @@ public class AiGenerateServiceImpl implements AiGenerateService {
         logAddRequest.setTargetId(task.getId());
         logAddRequest.setTargetName(prompt);
         logAddRequest.setStatus(1);
-        logService.addLog(logAddRequest);
+        try {
+            logService.addLog(logAddRequest);
+        } catch (Exception e) {
+            log.warn("记录图片任务提交日志失败, taskId={}", task.getId(), e);
+        }
 
         return task.getId();
     }
@@ -267,15 +298,22 @@ public class AiGenerateServiceImpl implements AiGenerateService {
      */
     public void doGenerateImage(Long taskId) {
         AiGenerateTask task = aiGenerateTaskMapper.selectById(taskId);
-        if (task == null) {
+        if (task == null || !Integer.valueOf(0).equals(task.getStatus())) {
             return;
         }
 
         long startTime = System.currentTimeMillis();
         try {
-            // 更新为生成中
-            task.setStatus(1);
-            aiGenerateTaskMapper.updateById(task);
+            if (credits.recoverTask(task.getUserId(), taskId)) {
+                return;
+            }
+            int claimed = aiGenerateTaskMapper.update(null, new LambdaUpdateWrapper<AiGenerateTask>()
+                    .eq(AiGenerateTask::getId, taskId)
+                    .eq(AiGenerateTask::getStatus, 0)
+                    .set(AiGenerateTask::getStatus, 1));
+            if (claimed != 1) {
+                return;
+            }
 
             // 提交到腾讯混元
             JSONObject modelParams = JSONUtil.parseObj(task.getModelParams());
@@ -327,7 +365,7 @@ public class AiGenerateServiceImpl implements AiGenerateService {
                     task.setStatus(3); // 失败
                     task.setErrorMsg(queryResult.getStr("message", queryResult.getStr("error")));
                     task.setCostTime(System.currentTimeMillis() - startTime);
-                    aiGenerateTaskMapper.updateById(task);
+                    settleTask(task);
                     log.error("生图失败, taskId={}, error={}", taskId, task.getErrorMsg());
                     return;
                 }
@@ -338,7 +376,7 @@ public class AiGenerateServiceImpl implements AiGenerateService {
             task.setStatus(3);
             task.setErrorMsg("生图超时");
             task.setCostTime(System.currentTimeMillis() - startTime);
-            aiGenerateTaskMapper.updateById(task);
+            settleTask(task);
             log.error("生图超时, taskId={}", taskId);
 
         } catch (Exception e) {
@@ -346,8 +384,20 @@ public class AiGenerateServiceImpl implements AiGenerateService {
             task.setStatus(3);
             task.setErrorMsg(e instanceof BusinessException ? e.getMessage() : "图片生成失败，请稍后重试");
             task.setCostTime(System.currentTimeMillis() - startTime);
-            aiGenerateTaskMapper.updateById(task);
+            settleTask(task);
         }
+    }
+
+    private boolean settleTask(AiGenerateTask task) {
+        return Boolean.TRUE.equals(transactions.execute(status -> {
+            String reservation = JSONUtil.parseObj(task.getModelParams()).getStr("creditReservation");
+            if (reservation != null && !credits.finish(reservation, task.getStatus() == 2)) {
+                return false;
+            }
+            ThrowUtils.throwIf(aiGenerateTaskMapper.updateById(task) != 1,
+                    ErrorCode.OPERATION_ERROR, "保存图片任务状态失败");
+            return true;
+        }));
     }
 
     private String generateDashScopeEdit(Picture source, String prompt, String ratio, String direction)
@@ -386,7 +436,9 @@ public class AiGenerateServiceImpl implements AiGenerateService {
             task.setImageUrl(result.getUrl());
             task.setStatus(2);
             task.setCostTime(System.currentTimeMillis() - startTime);
-            aiGenerateTaskMapper.updateById(task);
+            if (!settleTask(task)) {
+                cleanupGeneratedImage(result.getUrl());
+            }
         } finally {
             try {
                 Files.deleteIfExists(tempFile.toPath());
@@ -550,6 +602,11 @@ public class AiGenerateServiceImpl implements AiGenerateService {
         ThrowUtils.throwIf(!Objects.equals(task.getUserId(), loginUser.getId()),
                 ErrorCode.NO_AUTH_ERROR, "只能操作自己的生成任务");
 
+        if ((Integer.valueOf(0).equals(task.getStatus()) || Integer.valueOf(1).equals(task.getStatus()))
+                && credits.recoverTask(loginUser.getId(), taskId)) {
+            task = aiGenerateTaskMapper.selectById(taskId);
+            ThrowUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        }
         TaskStatusResponse response = new TaskStatusResponse();
         response.setTaskId(task.getId());
         response.setStatus(task.getStatus());

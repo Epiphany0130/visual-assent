@@ -1,6 +1,7 @@
 import { aiHandlers } from './ai'
 import { authHandlers } from './auth'
 import { collabHandlers } from './collab'
+import { creditHandlers } from './credits'
 import { curationHandlers } from './curation'
 import { logHandlers } from './logs'
 import { pictureHandlers } from './pictures'
@@ -19,6 +20,7 @@ export const handlers = [
   ...logHandlers,
   ...aiHandlers,
   ...curationHandlers,
+  ...creditHandlers,
   ...siteHandlers,
   ...collabHandlers
 ]

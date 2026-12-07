@@ -91,6 +91,18 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
       ]
     },
     {
+      path: '/credits',
+      component: () => import('@/layouts/WorkspaceLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'credits',
+          component: () => import('@/views/workspace/CreditsView.vue'),
+          meta: { requiresAuth: true, title: '积分与充值' }
+        }
+      ]
+    },
+    {
       path: '/ai',
       component: () => import('@/layouts/WorkspaceLayout.vue'),
       children: [

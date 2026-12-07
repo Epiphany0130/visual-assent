@@ -46,11 +46,11 @@ public class AiGenerateController {
      */
     @PostMapping("/prompt/optimize")
     public BaseResponse<PromptOptimizeResponse> optimizePrompt(
-            @RequestBody PromptOptimizeRequest promptOptimizeRequest) {
+            @RequestBody PromptOptimizeRequest promptOptimizeRequest, HttpServletRequest request) {
         String prompt = promptOptimizeRequest.getPrompt();
         ThrowUtils.throwIf(prompt == null || prompt.isBlank(), ErrorCode.PARAMS_ERROR, "prompt 不能为空");
         ThrowUtils.throwIf(prompt.length() > 500, ErrorCode.PARAMS_ERROR, "prompt 过长");
-        PromptOptimizeResponse result = aiGenerateService.optimizePrompt(prompt);
+        PromptOptimizeResponse result = aiGenerateService.optimizePrompt(prompt, userService.getLoginUser(request).getId());
         return ResultUtils.success(result);
     }
 

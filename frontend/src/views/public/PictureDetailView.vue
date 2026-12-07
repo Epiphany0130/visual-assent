@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { curationApi } from '@/api/curation'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
 import { spaceApi } from '@/api/spaces'
 import { transferApi } from '@/api/transfers'
-import type { LogAddRequest, PictureVO } from '@/api/types'
+import type { LogAddRequest, PictureVO, SpaceVO } from '@/api/types'
 import AppCover from '@/components/base/AppCover.vue'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import PictureMeta from '@/components/business/PictureMeta.vue'
 import TransferDialog from '@/components/business/TransferDialog.vue'
+import { useUserStore } from '@/stores/user'
 import { downloadPicture, sharePicture } from '@/utils/download'
 import {
   clearTransferRecord,
@@ -26,6 +27,8 @@ import {
 type ActionKind = 'download' | 'share' | 'collect'
 
 const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
 
 const picture = ref<PictureVO | null>(null)
 const loading = ref(true)
@@ -34,6 +37,11 @@ const notFound = ref(false)
 const actionPending = ref<ActionKind | null>(null)
 const actionMessage = ref('')
 const imageKey = ref(0)
+const collectOpen = ref(false)
+const collectLoading = ref(false)
+const collectLoadError = ref('')
+const collectSpaces = ref<SpaceVO[]>([])
+const collectSpaceId = ref('')
 const transferOpen = ref(false)
 const transferRecordId = ref<string | null>(null)
 const transferReviewStatus = ref<number | null>(null)
@@ -66,20 +74,55 @@ const canCollaborate = computed(() => {
   return spaceType.value === 1
 })
 
+async function openCollect() {
+  const userId = userStore.user?.id
+  if (!userId) {
+    await router.push({ name: 'login', query: { redirect: route.fullPath } })
+    return
+  }
+  const current = requestId
+  collectOpen.value = true
+  collectLoading.value = true
+  collectLoadError.value = ''
+  collectSpaces.value = []
+  collectSpaceId.value = ''
+  actionMessage.value = ''
+  try {
+    const spaces: SpaceVO[] = []
+    for (let currentPage = 1; ; currentPage++) {
+      const page = await spaceApi.listPage({ userId, spaceType: 0, current: currentPage, pageSize: 20 })
+      if (current !== requestId || !collectOpen.value) return
+      spaces.push(...page.records)
+      if (!page.records.length || page.current * page.pageSize >= page.total) break
+    }
+    collectSpaces.value = spaces
+  } catch (cause) {
+    if (current === requestId && collectOpen.value) {
+      collectLoadError.value = cause instanceof Error ? cause.message : '私有空间加载失败，请重试'
+    }
+  } finally {
+    if (current === requestId) collectLoading.value = false
+  }
+}
+
 async function collectPicture() {
   const detail = picture.value
-  if (!detail || detail.spaceId || actionPending.value) return
+  const space = collectSpaces.value.find(({ id }) => id === collectSpaceId.value)
+  if (!detail || detail.spaceId || !space || actionPending.value) return
+  const current = requestId
   actionPending.value = 'collect'
   actionMessage.value = ''
   try {
-    await curationApi.collect(detail.id)
-    if (picture.value?.id === detail.id) actionMessage.value = '已添加到我的私有空间'
+    await curationApi.collect(detail.id, space.id)
+    if (current !== requestId) return
+    collectOpen.value = false
+    actionMessage.value = `已添加到「${space.spaceName}」`
   } catch (cause) {
-    if (picture.value?.id === detail.id) {
-      actionMessage.value = cause instanceof Error ? cause.message : '收藏失败，请重试'
+    if (current === requestId) {
+      actionMessage.value = cause instanceof Error ? cause.message : '添加失败，请重试'
     }
   } finally {
-    if (picture.value?.id === detail.id) actionPending.value = null
+    if (current === requestId) actionPending.value = null
   }
 }
 
@@ -142,6 +185,9 @@ async function load(): Promise<void> {
   notFound.value = false
   actionMessage.value = ''
   transferOpen.value = false
+  collectOpen.value = false
+  collectLoading.value = false
+  if (actionPending.value === 'collect') actionPending.value = null
   resetTransferStatus()
   spaceType.value = undefined
   picture.value = null
@@ -386,10 +432,13 @@ watch(
             v-if="!picture.spaceId"
             type="button"
             class="detail__action"
-            :disabled="actionPending !== null"
-            @click="collectPicture"
+            data-test="action-collect"
+            aria-controls="collect-space-form"
+            :aria-expanded="collectOpen"
+            :disabled="actionPending !== null || collectOpen || collectLoading"
+            @click="openCollect"
           >
-            {{ actionPending === 'collect' ? '正在添加…' : '加入私有空间' }}
+            加入私有空间
           </button>
           <button
             type="button"
@@ -420,6 +469,82 @@ watch(
             协作预览
           </RouterLink>
         </div>
+
+        <form
+          v-if="collectOpen"
+          id="collect-space-form"
+          class="detail__collect"
+          @submit.prevent="collectPicture"
+        >
+          <p
+            v-if="collectLoading"
+            role="status"
+          >
+            正在加载私有空间…
+          </p>
+          <p
+            v-else-if="collectLoadError"
+            role="alert"
+          >
+            {{ collectLoadError }}
+          </p>
+          <p
+            v-else-if="!collectSpaces.length"
+            role="status"
+          >
+            请先在「我的空间」创建私有空间。
+          </p>
+          <label
+            v-else
+            class="detail__collect-field"
+          >
+            选择私有空间
+            <select
+              v-model="collectSpaceId"
+              :disabled="actionPending === 'collect'"
+              required
+            >
+              <option
+                value=""
+                disabled
+              >请选择</option>
+              <option
+                v-for="space in collectSpaces"
+                :key="space.id"
+                :value="space.id"
+              >
+                {{ space.spaceName }}
+              </option>
+            </select>
+          </label>
+          <div class="detail__actions">
+            <button
+              v-if="collectLoadError"
+              class="detail__action"
+              type="button"
+              @click="openCollect"
+            >
+              重试
+            </button>
+            <button
+              v-if="collectSpaces.length"
+              class="detail__action detail__action--primary"
+              data-test="collect-submit"
+              type="submit"
+              :disabled="!collectSpaceId || actionPending !== null"
+            >
+              {{ actionPending === 'collect' ? '正在添加…' : '确认添加' }}
+            </button>
+            <button
+              class="detail__action"
+              type="button"
+              :disabled="actionPending === 'collect'"
+              @click="collectOpen = false"
+            >
+              取消
+            </button>
+          </div>
+        </form>
 
         <p
           v-if="actionMessage"
@@ -610,6 +735,26 @@ watch(
 .detail__action:disabled {
   cursor: wait;
   opacity: 0.6;
+}
+
+.detail__collect {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--ash);
+}
+
+.detail__collect-field {
+  display: grid;
+  gap: 8px;
+
+  select {
+    min-width: 0;
+    padding: 10px;
+    background: var(--night);
+    color: var(--bone);
+    border: 1px solid var(--ash);
+  }
 }
 
 .detail__status {

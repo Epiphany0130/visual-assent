@@ -37,6 +37,7 @@ import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.model.vo.user.UserVO;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
 import com.guyuqi.backend.service.AiService;
+import com.guyuqi.backend.service.CreditService;
 import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.mapper.PictureMapper;
@@ -109,6 +110,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
 
     @Resource
     private AiService aiService;
+
+    @Resource
+    private CreditService credits;
 
     /** 以图搜图临时文件所在目录，不会被映射为图库图片。 */
     private static final String SEARCH_TEMP_PREFIX = "_search_temp/";
@@ -189,7 +193,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
             pictureUploadTemplate = urlPictureUpload;
         }
         // 更改为使用模板上传（附带用户 ID 盲水印）
-        UploadPictureResult uploadPictureResult = pictureUploadTemplate.uploadPicture(inputSource, uploadPathPrefix, String.valueOf(loginUser.getId()));
+        UploadPictureResult uploadPictureResult = pictureUploadTemplate.uploadPicture(inputSource, uploadPathPrefix,
+                String.valueOf(loginUser.getId()), loginUser.getId());
         // 构造要入库的图片信息
         Picture picture = new Picture();
         picture.setUrl(uploadPictureResult.getUrl());
@@ -1028,7 +1033,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
     }
 
     @Override
-    public int backfillDominantColors(int limit) {
+    public int backfillDominantColors(int limit, long operatorId) {
         int safeLimit = clamp(limit, 1, 50);
         List<Picture> pictures = this.lambdaQuery()
                 .and(wrapper -> wrapper.isNull(Picture::getDominantColorHex)
@@ -1039,7 +1044,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
         int updated = 0;
         for (Picture picture : pictures) {
             try {
-                Map<String, String> insight = aiService.analyzeImage(picture.getUrl());
+                Map<String, String> insight = credits.charge(operatorId, CreditService.Action.IMAGE_ANALYSIS,
+                        () -> aiService.analyzeImage(picture.getUrl()),
+                        result -> ColorSimilarUtils.normalizeHex(result.get("dominantHex")) != null);
                 String hex = ColorSimilarUtils.normalizeHex(insight.get("dominantHex"));
                 if (hex == null) {
                     continue;
@@ -1058,6 +1065,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture>
                 if (this.updateById(update)) {
                     updated++;
                 }
+            } catch (BusinessException e) {
+                if (e.getCode() == ErrorCode.INSUFFICIENT_CREDITS.getCode()) {
+                    if (updated == 0) throw e;
+                    break;
+                }
+                log.warn("补全图片主色失败, pictureId={}", picture.getId(), e);
             } catch (Exception e) {
                 log.warn("补全图片主色失败, pictureId={}", picture.getId(), e);
             }

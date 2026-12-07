@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { curationApi } from '@/api/curation'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
@@ -22,8 +23,11 @@ vi.mock('@/api/transfers', () => ({
 }))
 
 vi.mock('@/api/spaces', () => ({
-  spaceApi: { getVO: vi.fn() }
+  spaceApi: { getVO: vi.fn(), listPage: vi.fn() }
 }))
+
+vi.mock('@/api/curation', () => ({ curationApi: { collect: vi.fn() } }))
+vi.mock('@/stores/user', () => ({ useUserStore: () => ({ user: { id: 'u01' } }) }))
 
 const TRANSFER_KEY = 'lumen-transfer:p01'
 
@@ -298,4 +302,33 @@ it('hides the collaboration entry for a private-space picture', async () => {
   const { wrapper } = await mountDetail()
 
   expect(wrapper.find('[data-test="action-collab"]').exists()).toBe(false)
+})
+
+it('waits for an explicit private space selection and submits that space ID', async () => {
+  vi.mocked(spaceApi.listPage)
+    .mockResolvedValueOnce({
+      current: 1, pageSize: 1, total: 2,
+      records: [{ id: 's01', spaceType: 0, spaceName: '第一个私有空间' }]
+    })
+    .mockResolvedValueOnce({
+      current: 2, pageSize: 1, total: 2,
+      records: [{ id: '9007199254740993', spaceType: 0, spaceName: '第二个私有空间' }]
+    })
+  vi.mocked(curationApi.collect).mockResolvedValue('9007199254740993')
+  const { wrapper } = await mountDetail()
+
+  await wrapper.get('[data-test="action-collect"]').trigger('click')
+  await flushPromises()
+  const select = wrapper.get<HTMLSelectElement>('select')
+  expect(select.element.value).toBe('')
+  expect(wrapper.get<HTMLButtonElement>('[data-test="collect-submit"]').element.disabled).toBe(true)
+  expect(curationApi.collect).not.toHaveBeenCalled()
+  expect(spaceApi.listPage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u01', spaceType: 0, current: 2 }))
+
+  await select.setValue('9007199254740993')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+
+  expect(curationApi.collect).toHaveBeenCalledWith('p01', '9007199254740993')
+  expect(wrapper.get('[data-test="action-status"]').text()).toContain('第二个私有空间')
 })

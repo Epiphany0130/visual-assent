@@ -233,6 +233,9 @@ async function submitUrl(): Promise<void> {
 
 <template>
   <section class="space-upload">
+    <p class="space-upload__warning">
+      上传自动分析、标签和 OCR 每张 1 分。余额不足时仍可上传。
+    </p>
     <input
       ref="fileInput"
       class="space-upload__file-input"

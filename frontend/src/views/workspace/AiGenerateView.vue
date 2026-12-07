@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
             :disabled="optimizing"
             @click="optimize"
           >
-            {{ optimizing ? '优化中…' : '优化描述' }}
+            {{ optimizing ? '优化中…' : '优化描述 · 1 分' }}
           </button>
           <p
             v-if="optimizeError"
@@ -472,10 +472,10 @@ onBeforeUnmount(() => {
           :disabled="submitDisabled"
           @click="submit()"
         >
-          {{ submitLabel }}
+          {{ submitLabel }}{{ submitting ? '' : ' · 10 分' }}
         </button>
         <p class="ai__hint">
-          生成完成后可自由选择保存位置。
+          生成完成后可选择保存位置。保存时自动分析需 1 分，余额不足时跳过分析。
         </p>
       </form>
 
@@ -638,7 +638,7 @@ onBeforeUnmount(() => {
                 :disabled="submitting || isActive"
                 @click="generateAgain"
               >
-                再次生成
+                再次生成 · 10 分
               </button>
             </div>
             <div
@@ -659,7 +659,7 @@ onBeforeUnmount(() => {
                 :disabled="submitting || isActive"
                 @click="generateAgain"
               >
-                再次生成
+                再次生成 · 10 分
               </button>
             </div>
             <div

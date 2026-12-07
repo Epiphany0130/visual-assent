@@ -118,7 +118,7 @@ mvn spring-boot:run
 
 ## 数据库
 
-建表脚本位于 `backend/sql/` 目录。已有数据库启用策展台时，先执行 `sql/create_table_curation_board.sql`。
+建表脚本位于 `backend/sql/` 目录。已有数据库启用策展台时，先执行 `sql/create_table_curation_board.sql`。升级积分功能前，在当前 MySQL 数据库执行 `sql/create_table_credit.sql`。
 
 | 表名 | 说明 |
 |------|------|
@@ -130,6 +130,12 @@ mvn spring-boot:run
 | `operation_log` | 操作日志表 |
 | `picture_transfer` | 图片流转审批表 |
 | `curation_board` | 私有策展看板 |
+| `credit_account` | 账号赠送积分和购买积分余额 |
+| `credit_entry` | 积分冻结、扣除、退款和人工入账记录 |
+
+## 积分充值
+
+每个账号按北京时间自然月获得 20 积分，购买积分可跨月。用户可在「积分与充值」页面查看余额、明细和联系邮箱。管理员核实收款后在同一页面填入用户编号、积分和唯一收款凭证编号，再确认入账。同一凭证重复提交不会二次入账。
 
 ## 联系方式
 

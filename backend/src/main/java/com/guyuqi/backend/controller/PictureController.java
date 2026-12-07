@@ -33,6 +33,7 @@ import com.guyuqi.backend.service.LogService;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.service.SpaceService;
 import com.guyuqi.backend.service.UserService;
+import com.guyuqi.backend.service.CreditService;
 import com.guyuqi.backend.utils.SafeImageDownloadUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -63,6 +64,9 @@ public class PictureController {
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private CreditService credits;
 
     @Resource
     private PictureService pictureService;
@@ -514,12 +518,16 @@ public class PictureController {
         String ext = resolveUploadExtension(file);
         String tempKey = "_search_temp/" + System.currentTimeMillis() + "_"
                 + RandomUtil.randomString(16) + "." + ext;
+        String reservation = credits.reserve(loginUser.getId(), CreditService.Action.IMAGE_SEARCH);
+        boolean success = false;
         File tempFile = null;
         try {
             tempFile = File.createTempFile("search_", "." + ext);
             file.transferTo(tempFile);
             String tempUrl = cosManager.uploadTempSearchImage(tempKey, tempFile);
-            return ResultUtils.success(doSearchByImage(loginUser, tempUrl, limit, threshold, request));
+            List<PictureVO> matches = doSearchByImage(loginUser, tempUrl, limit, threshold, request);
+            success = true;
+            return ResultUtils.success(matches);
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
@@ -530,6 +538,7 @@ public class PictureController {
                 tempFile.delete();
             }
             cleanupTempSearchObject(tempKey);
+            credits.finish(reservation, success);
         }
     }
 
@@ -547,12 +556,16 @@ public class PictureController {
         String ext = resolveUrlExtension(imageUrl);
         String tempKey = "_search_temp/" + System.currentTimeMillis() + "_"
                 + RandomUtil.randomString(16) + "." + ext;
+        String reservation = credits.reserve(loginUser.getId(), CreditService.Action.IMAGE_SEARCH);
+        boolean success = false;
         File tempFile = null;
         try {
             tempFile = File.createTempFile("search_", "." + ext);
             SafeImageDownloadUtils.download(imageUrl, tempFile, MAX_SEARCH_IMAGE_BYTES);
             String tempUrl = cosManager.uploadTempSearchImage(tempKey, tempFile);
-            return ResultUtils.success(doSearchByImage(loginUser, tempUrl, limit, threshold, request));
+            List<PictureVO> matches = doSearchByImage(loginUser, tempUrl, limit, threshold, request);
+            success = true;
+            return ResultUtils.success(matches);
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
@@ -563,6 +576,7 @@ public class PictureController {
                 tempFile.delete();
             }
             cleanupTempSearchObject(tempKey);
+            credits.finish(reservation, success);
         }
     }
 
@@ -598,8 +612,9 @@ public class PictureController {
      */
     @PostMapping("/backfill/color")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Integer> backfillDominantColors(@RequestParam(defaultValue = "10") int limit) {
-        return ResultUtils.success(pictureService.backfillDominantColors(limit));
+    public BaseResponse<Integer> backfillDominantColors(@RequestParam(defaultValue = "10") int limit,
+                                                       HttpServletRequest request) {
+        return ResultUtils.success(pictureService.backfillDominantColors(limit, userService.getLoginUser(request).getId()));
     }
 
     /**
