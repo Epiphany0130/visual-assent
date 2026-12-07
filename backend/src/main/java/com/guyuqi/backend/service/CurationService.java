@@ -3,6 +3,7 @@ package com.guyuqi.backend.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.guyuqi.backend.exception.ErrorCode;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.model.entity.Picture;
@@ -28,6 +29,13 @@ public class CurationService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
 
+    private static final String VALID_ANALYSIS = "IF(JSON_VALID(aiAnalysis), aiAnalysis, '{}')";
+    private static final String ANALYSIS_TEXT = """
+            CONCAT_WS(' ', JSON_UNQUOTE(JSON_EXTRACT(%1$s, '$.description')),
+              JSON_UNQUOTE(JSON_EXTRACT(%1$s, '$.tags')), JSON_UNQUOTE(JSON_EXTRACT(%1$s, '$.scene')),
+              JSON_UNQUOTE(JSON_EXTRACT(%1$s, '$.style')))
+            """.formatted(VALID_ANALYSIS).strip();
+
     public record Brief(int count, String orientation, int minWidth, int minHeight,
                         String color, String category, List<String> tags) {}
     public record Ranked(List<Curation.Pick> picks) {}
@@ -47,7 +55,7 @@ public class CurationService {
                 没有可提取的检索词则返回空数组。只返回 JSON。
                 """, prompt, Brief.class);
         int count = brief.count() <= 0 ? 8 : Math.min(20, brief.count());
-        Map<String, Picture> candidates = candidates(brief);
+        Map<String, Picture> candidates = candidates(brief, count);
         if (candidates.isEmpty()) {
             return new Board(null, prompt, count, 1, List.of(), List.of());
         }
@@ -71,7 +79,7 @@ public class CurationService {
         return new Board(null, prompt, count, 1, tiles(selection, candidates), List.of());
     }
 
-    private Map<String, Picture> candidates(Brief brief) {
+    private Map<String, Picture> candidates(Brief brief, int count) {
         List<String> terms = new ArrayList<>();
         if (brief.tags() != null) terms.addAll(brief.tags());
         if (brief.category() != null) terms.add(brief.category());
@@ -79,25 +87,50 @@ public class CurationService {
         List<String> keywords = terms.stream().filter(term -> term != null && !term.isBlank())
                 .map(term -> Curation.truncate(term.strip(), 32)).distinct().limit(8).toList();
 
-        Map<String, Picture> result = new LinkedHashMap<>();
-        if (!keywords.isEmpty()) {
-            var matches = publicPictures().and(group -> {
+        // Match across all approved public images, then select one row per image URL.
+        var analyzed = candidateQuery();
+        if (keywords.isEmpty()) {
+            analyzed.apply("NULLIF(TRIM(JSON_UNQUOTE(JSON_EXTRACT(" + VALID_ANALYSIS
+                    + ", '$.description'))), '') IS NOT NULL");
+        } else {
+            analyzed.and(group -> {
+                for (String term : keywords) {
+                    String literal = term.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+                    group.or().apply(ANALYSIS_TEXT + " LIKE {0} ESCAPE '!'", "%" + literal + "%");
+                }
+            });
+        }
+        List<Picture> rows = new ArrayList<>(pictures.list(analyzed.last("LIMIT 40")));
+
+        if (rows.size() < count && !keywords.isEmpty()) {
+            var metadata = candidateQuery()
+                    .notIn(!rows.isEmpty(), "url", rows.stream().map(Picture::getUrl).toList());
+            metadata.lambda().and(group -> {
                 for (String term : keywords) {
                     group.or(part -> part.like(Picture::getName, term)
                             .or().like(Picture::getCategory, term).or().like(Picture::getTags, term)
-                            .or().like(Picture::getIntroduction, term)
-                            .or().like(Picture::getDominantColor, term).or().like(Picture::getAiAnalysis, term));
+                            .or().like(Picture::getIntroduction, term).or().like(Picture::getDominantColor, term));
                 }
-            }).orderByDesc(Picture::getCreateTime).orderByDesc(Picture::getId).last("LIMIT 40");
-            pictures.list(matches).forEach(photo -> result.put(photo.getId().toString(), photo));
+            });
+            rows.addAll(pictures.list(metadata.last("LIMIT 24")));
         }
+        List<Long> ids = rows.stream().map(Picture::getId).toList();
+        if (ids.isEmpty()) return Map.of();
 
-        // Give the model a few extra candidates when the wording and stored metadata differ.
-        var additional = publicPictures()
-                .notIn(!result.isEmpty(), Picture::getId, result.values().stream().map(Picture::getId).toList())
-                .orderByDesc(Picture::getCreateTime).orderByDesc(Picture::getId).last("LIMIT 24");
-        pictures.list(additional).forEach(photo -> result.putIfAbsent(photo.getId().toString(), photo));
+        Map<Long, Picture> loaded = pictures.list(publicPictures().in(Picture::getId, ids)).stream()
+                .collect(Collectors.toMap(Picture::getId, photo -> photo));
+        Map<String, Picture> result = new LinkedHashMap<>();
+        ids.forEach(id -> {
+            var photo = loaded.get(id);
+            if (photo != null) result.put(id.toString(), photo);
+        });
         return result;
+    }
+
+    private QueryWrapper<Picture> candidateQuery() {
+        var query = new QueryWrapper<Picture>().select("MAX(id) AS id", "url");
+        restrictToPublic(query.lambda());
+        return query.ne("url", "").groupBy("url").orderByDesc("MAX(createTime)", "MAX(id)");
     }
 
     private boolean fits(Picture picture, Brief brief) {
@@ -143,8 +176,11 @@ public class CurationService {
     }
 
     public static LambdaQueryWrapper<Picture> publicPictures() {
-        return new LambdaQueryWrapper<Picture>().isNull(Picture::getSpaceId)
-                .eq(Picture::getReviewStatus, PictureReviewStatusEnum.PASS.getValue());
+        return restrictToPublic(new LambdaQueryWrapper<>());
+    }
+
+    private static LambdaQueryWrapper<Picture> restrictToPublic(LambdaQueryWrapper<Picture> query) {
+        return query.isNull(Picture::getSpaceId).eq(Picture::getReviewStatus, PictureReviewStatusEnum.PASS.getValue());
     }
 
     public String save(long owner, Snapshot snapshot) {

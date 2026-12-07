@@ -91,8 +91,9 @@ public abstract class PictureUploadTemplate {
             ImageInfo imageInfo = putObjectResult.getCiUploadResult().getOriginalInfo().getImageInfo();
             // 获取图片处理结果
             ProcessResults processResults = putObjectResult.getCiUploadResult().getProcessResults();
-            List<CIObject> objectList = processResults.getObjectList();
-            if(CollUtil.isNotEmpty(objectList)) {
+            List<CIObject> objectList = processResults == null ? null : processResults.getObjectList();
+            UploadPictureResult result;
+            if (CollUtil.isNotEmpty(objectList)) {
                 // 获取压缩之后得到的文件信息
                 CIObject compressedCiobject = objectList.get(0);
                 // 缩略图默认等于原图
@@ -102,30 +103,28 @@ public abstract class PictureUploadTemplate {
                     thumbnailCiObject = objectList.get(1);
                 }
                 // 封装压缩图的返回结果
-                UploadPictureResult result = buildResult(originFilename, compressedCiobject, thumbnailCiObject);
+                result = buildResult(originFilename, compressedCiobject, thumbnailCiObject);
                 // 自动获取图片标签
                 List<String> labels = cosManager.detectImageLabel(uploadPath);
                 result.setTags(JSONUtil.toJsonStr(labels));
                 // OCR 文字识别
                 String ocrText = cosManager.recognizeText(uploadPath);
                 result.setOcrResult(ocrText);
-                // AI 图像洞察
-                String imageUrl = cosClientConfig.getHost() + uploadPath;
-                Map<String, String> aiInsight = aiService.analyzeImage(imageUrl);
-                // 模型返回的 hex 可能是 "蓝色"、rgb()、3 位 hex 等脏数据，必须校验后再入库。
-                String dominantColorHex = ColorSimilarUtils.normalizeHex(aiInsight.get("dominantHex"));
-                if (dominantColorHex == null) {
-                    // AI 不可用或返回非法值时，用本地量化结果兜底，避免图片永远搜不到颜色。
-                    dominantColorHex = ColorSimilarUtils.extractDominantColorHex(file);
-                }
-                result.setDominantColor(StrUtil.blankToDefault(aiInsight.get("dominantColor"), dominantColorHex));
-                result.setDominantColorHex(dominantColorHex);
-                result.setColorInfo(aiInsight.get("colorInfo"));
-                result.setAiAnalysis(aiInsight.get("aiAnalysis"));
-                return result;
+            } else {
+                result = buildResult(imageInfo, originFilename, file, uploadPath);
             }
-            // 封装返回结果
-            return buildResult(imageInfo, originFilename, file, uploadPath);
+
+            Map<String, String> aiInsight = aiService.analyzeImage(file, result.getUrl());
+            // AI 不可用或返回非法颜色时，仍以本地量化结果支持按色检索。
+            String dominantColorHex = ColorSimilarUtils.normalizeHex(aiInsight.get("dominantHex"));
+            if (dominantColorHex == null) {
+                dominantColorHex = ColorSimilarUtils.extractDominantColorHex(file);
+            }
+            result.setDominantColor(StrUtil.blankToDefault(aiInsight.get("dominantColor"), dominantColorHex));
+            result.setDominantColorHex(dominantColorHex);
+            result.setColorInfo(aiInsight.get("colorInfo"));
+            result.setAiAnalysis(aiInsight.get("aiAnalysis"));
+            return result;
         } catch (Exception e) {
             log.error("图片上传到对象存储失败", e);
             if (e instanceof CosServiceException cosServiceException) {
@@ -153,7 +152,7 @@ public abstract class PictureUploadTemplate {
         uploadPictureResult.setPicScale(picScale);
         uploadPictureResult.setPicFormat(imageInfo.getFormat());
         uploadPictureResult.setPicSize(FileUtil.size(file));
-        uploadPictureResult.setUrl(cosClientConfig.getHost() + "/" + uploadPath);
+        uploadPictureResult.setUrl(pictureUrl(uploadPath));
         return uploadPictureResult;
     }
 
@@ -169,10 +168,14 @@ public abstract class PictureUploadTemplate {
         uploadPictureResult.setPicFormat(compressedCiObject.getFormat());
         uploadPictureResult.setPicSize(compressedCiObject.getSize().longValue());
         // 设置图片为压缩后的地址
-        uploadPictureResult.setUrl(cosClientConfig.getHost() + "/" + compressedCiObject.getKey());
+        uploadPictureResult.setUrl(pictureUrl(compressedCiObject.getKey()));
         // 设置缩略图
-        uploadPictureResult.setThumbnailUrl(cosClientConfig.getHost() + "/" + thumbnailCiObject.getKey());
+        uploadPictureResult.setThumbnailUrl(pictureUrl(thumbnailCiObject.getKey()));
         return uploadPictureResult;
+    }
+
+    private String pictureUrl(String key) {
+        return StrUtil.removeSuffix(cosClientConfig.getHost(), "/") + "/" + StrUtil.removePrefix(key, "/");
     }
 
     /**

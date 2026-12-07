@@ -1,5 +1,6 @@
 package com.guyuqi.backend.service.impl;
 
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
@@ -9,15 +10,23 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.content.Media;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MimeTypeUtils;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.net.URI;
+import java.util.Locale;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * AI 服务实现类（基于 MiMO 视觉模型）
+ * AI 图像分析服务（使用已配置的视觉模型）
  */
 @Slf4j
 @Service
@@ -61,11 +70,33 @@ public class AiServiceImpl implements AiService {
      */
     @Override
     public Map<String, String> analyzeImage(String imageUrl) {
+        try {
+            URI image = URI.create(imageUrl);
+            return analyzeMedia(new Media(MimeTypeUtils.parseMimeType(resolveMimeType(image.getPath())), image));
+        } catch (IllegalArgumentException e) {
+            log.warn("AI 图像地址格式无效");
+            return Map.of();
+        }
+    }
+
+    @Override
+    public Map<String, String> analyzeImage(File image, String fallbackUrl) {
+        try {
+            byte[] preview = createPreview(image);
+            if (preview != null) {
+                var result = analyzeMedia(new Media(MimeTypeUtils.IMAGE_JPEG, new ByteArrayResource(preview)));
+                if (result.containsKey("aiAnalysis")) return result;
+            }
+        } catch (IOException | RuntimeException e) {
+            log.warn("AI 图像预览准备失败: {}", e.getClass().getSimpleName());
+        }
+        return analyzeImage(fallbackUrl);
+    }
+
+    private Map<String, String> analyzeMedia(Media media) {
         Map<String, String> result = new HashMap<>();
         try {
             ChatClient chatClient = chatClientBuilder.build();
-            Media media = new Media(MimeTypeUtils.parseMimeType(resolveMimeType(imageUrl)),
-                    URI.create(imageUrl));
 
             String response = chatClient.prompt()
                     .system(SYSTEM_PROMPT)
@@ -74,7 +105,7 @@ public class AiServiceImpl implements AiService {
                     .content();
 
             if (response == null || response.isBlank()) {
-                log.warn("MiMO 返回空结果, imageUrl={}", imageUrl);
+                log.warn("视觉模型返回空结果");
                 return result;
             }
 
@@ -87,8 +118,13 @@ public class AiServiceImpl implements AiService {
             JSONObject json = JSONUtil.parseObj(jsonStr);
 
             // 图像描述相关 → aiAnalysis
+            String description = json.getStr("description");
+            if (StrUtil.isBlank(description)) {
+                log.warn("视觉模型未返回图片描述");
+                return result;
+            }
             JSONObject aiAnalysis = new JSONObject();
-            aiAnalysis.set("description", json.getStr("description"));
+            aiAnalysis.set("description", description.strip());
             aiAnalysis.set("tags", json.get("tags"));
             aiAnalysis.set("style", json.getStr("style"));
             aiAnalysis.set("scene", json.getStr("scene"));
@@ -130,13 +166,40 @@ public class AiServiceImpl implements AiService {
             }
 
         } catch (Exception e) {
-            log.error("AI 图像分析失败, imageUrl={}", imageUrl, e);
+            log.warn("AI 图像分析失败: {}", e.getClass().getSimpleName());
         }
         return result;
     }
 
-    private String resolveMimeType(String imageUrl) {
-        String lowerUrl = imageUrl.toLowerCase();
+    private byte[] createPreview(File file) throws IOException {
+        try (var stream = ImageIO.createImageInputStream(file)) {
+            if (stream == null) return null;
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            try {
+                reader.setInput(stream, true, true);
+                int sample = Math.ceilDiv(Math.max(reader.getWidth(0), reader.getHeight(0)), 1280);
+                var params = reader.getDefaultReadParam();
+                params.setSourceSubsampling(sample, sample, 0, 0);
+                var image = reader.read(0, params);
+                var rgb = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+                var graphics = rgb.createGraphics();
+                try {
+                    graphics.drawImage(image, 0, 0, Color.WHITE, null);
+                } finally {
+                    graphics.dispose();
+                }
+                var output = new ByteArrayOutputStream();
+                return ImageIO.write(rgb, "jpeg", output) ? output.toByteArray() : null;
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private String resolveMimeType(String path) {
+        String lowerUrl = path == null ? "" : path.toLowerCase(Locale.ROOT);
         if (lowerUrl.endsWith(".jpg") || lowerUrl.endsWith(".jpeg")) {
             return MimeTypeUtils.IMAGE_JPEG_VALUE;
         }

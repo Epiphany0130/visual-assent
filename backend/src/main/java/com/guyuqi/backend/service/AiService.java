@@ -1,5 +1,6 @@
 package com.guyuqi.backend.service;
 
+import java.io.File;
 import java.util.Map;
 
 /**
@@ -15,4 +16,7 @@ public interface AiService {
      *         dominantColor、dominantHex、colorInfo、aiAnalysis
      */
     Map<String, String> analyzeImage(String imageUrl);
+
+    /** 优先从已上传的本地文件生成模型输入，无法分析时尝试存储后的图片地址。 */
+    Map<String, String> analyzeImage(File image, String fallbackUrl);
 }

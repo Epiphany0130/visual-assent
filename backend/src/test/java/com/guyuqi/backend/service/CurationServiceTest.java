@@ -2,7 +2,7 @@ package com.guyuqi.backend.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guyuqi.backend.model.entity.Picture;
@@ -19,31 +19,38 @@ import static org.mockito.Mockito.*;
 
 class CurationServiceTest {
     @Test
-    void searchesByKeywordsAndReturnsUsefulPicturesEvenWhenDimensionsDiffer() {
+    void searchesAiAnalysisAcrossPublicImagesBeforeRankingUniqueResults() {
         var configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(false);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(configuration, "curation-test"), Picture.class);
 
         var photo = new Picture();
         photo.setId(81L);
-        photo.setName("海边公路");
+        photo.setName("图片 81");
+        photo.setUrl("https://example.com/coast.jpg");
+        photo.setAiAnalysis("{\"description\":\"海边公路\"}");
         photo.setPicWidth(800);
         photo.setPicHeight(1200);
 
         var pictures = mock(PictureService.class);
         when(pictures.list(ArgumentMatchers.<Wrapper<Picture>>any())).thenAnswer(call -> {
-            LambdaQueryWrapper<Picture> query = call.getArgument(0);
+            AbstractWrapper<?, ?, ?> query = call.getArgument(0);
             String sql = query.getSqlSegment();
             assertTrue(sql.contains("spaceId IS NULL"));
             assertTrue(sql.contains("reviewStatus ="));
             assertFalse(sql.contains("picWidth"));
             assertFalse(sql.contains("picHeight"));
-            if (sql.contains("LIKE")) {
+            if (sql.contains("JSON_EXTRACT")) {
+                assertTrue(sql.contains("'$.description'"));
+                assertTrue(sql.contains("'$.tags'"));
+                assertTrue(sql.contains("GROUP BY url"));
+                assertEquals("MAX(id) AS id,url", query.getSqlSelect());
                 var params = query.getParamNameValuePairs();
                 assertTrue(params.containsValue("%海边%"));
                 assertTrue(params.containsValue("%公路%"));
                 return List.of(photo);
             }
+            if (!sql.contains("GROUP BY")) return List.of(photo);
             return List.of();
         });
 
@@ -59,6 +66,6 @@ class CurationServiceTest {
         assertEquals(List.of("81"), board.matches().stream().map(CurationService.Tile::id).toList());
         assertEquals("方向或尺寸与要求不同", board.matches().getFirst().difference());
         assertTrue(board.similar().isEmpty());
-        verify(pictures, times(2)).list(ArgumentMatchers.<Wrapper<Picture>>any());
+        verify(pictures, times(3)).list(ArgumentMatchers.<Wrapper<Picture>>any());
     }
 }
