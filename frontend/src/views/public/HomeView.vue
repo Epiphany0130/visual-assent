@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AccountMenu from '@/components/business/AccountMenu.vue'
-import { siteApi } from '@/api'
+import { pictureApi, siteApi } from '@/api'
 import type { SiteStats } from '@/api/types'
 import { useHomeStory } from '@/composables/useHomeStory'
 import './home/home.css'
@@ -12,13 +12,38 @@ const root = ref<HTMLElement | null>(null)
 const stats = ref<SiteStats | null>(null)
 useHomeStory(root, stats)
 
-onMounted(async () => {
-  try {
-    stats.value = await siteApi.getStats()
-  } catch {
-    // 统计接口不可用时保持占位符，避免把示意数字当成真实数据展示
+const galleryImages = ref<string[]>([])
+const ingestFallbacks = [2, 3, 4, 5, 6, 7, 8, 9].map(homePicture)
+
+onMounted(() => {
+  void siteApi.getStats().then((result) => {
+    stats.value = result
+  }).catch(() => {
+    // 统计接口不可用时保留占位符。
+  })
+
+  const query = {
+    current: 1,
+    pageSize: ingestFallbacks.length,
+    sortField: 'createTime',
+    sortOrder: 'descend'
   }
+  void pictureApi.listPage(query).then(({ records }) => {
+    galleryImages.value = records.map(({ thumbnailUrl, url }) => thumbnailUrl || url).filter(Boolean)
+  }).catch(() => {
+    // 保留首页自带图片，图库暂不可用时画面依然完整。
+  })
 })
+
+function homePicture(index: number): string {
+  return `${import.meta.env.BASE_URL}mock/pictures/p${String(index).padStart(2, '0')}.jpg`
+}
+
+function restoreIngestImage(event: Event, fallback: string): void {
+  const image = event.target as HTMLImageElement
+  if (image.getAttribute('src') !== fallback) image.src = fallback
+  else hideBrokenImage(event)
+}
 
 /** The prototype hid broken images so the gradient/ridge composition remains. */
 function hideBrokenImage(event: Event): void {
@@ -69,7 +94,7 @@ function hideBrokenImage(event: Event): void {
         </div>
       </nav>
       <div class="hdr-right">
-        <span class="hdr-status">EST. 2026 · SHANGHAI</span>
+        <span class="hdr-status">EST. 2026 · 山东</span>
         <RouterLink
           class="btn-pre"
           to="/gallery"
@@ -93,7 +118,7 @@ function hideBrokenImage(event: Event): void {
           <div class="layer s1-back">
             <img
               class="scene-bg"
-              src="/mock/pictures/p01.jpg"
+              :src="homePicture(1)"
               alt=""
               @error="hideBrokenImage"
             >
@@ -137,7 +162,7 @@ function hideBrokenImage(event: Event): void {
               </p>
               <div class="s1-meta">
                 <span>EST. 2026</span>
-                <span>SHANGHAI</span>
+                <span>山东</span>
                 <span>SCROLL TO BEGIN</span>
               </div>
             </div>
@@ -166,37 +191,18 @@ function hideBrokenImage(event: Event): void {
             aria-hidden="true"
           >
             <div
+              v-for="(fallback, index) in ingestFallbacks"
+              :key="fallback"
               class="s2-card"
-              style="background-image: url('/mock/pictures/p02.jpg')"
-            />
-            <div
-              class="s2-card"
-              style="background-image: url('/mock/pictures/p03.jpg')"
-            />
-            <div
-              class="s2-card"
-              style="background-image: url('/mock/pictures/p04.jpg')"
-            />
-            <div
-              class="s2-card"
-              style="background-image: url('/mock/pictures/p05.jpg')"
-            />
-            <div
-              class="s2-card"
-              style="background-image: url('/mock/pictures/p06.jpg')"
-            />
-            <div
-              class="s2-card"
-              style="background-image: url('/mock/pictures/p02.jpg')"
-            />
-            <div
-              class="s2-card"
-              style="background-image: url('/mock/pictures/p03.jpg')"
-            />
-            <div
-              class="s2-card"
-              style="background-image: url('/mock/pictures/p04.jpg')"
-            />
+            >
+              <img
+                :key="galleryImages[index]"
+                :src="galleryImages[index] || fallback"
+                alt=""
+                decoding="async"
+                @error="restoreIngestImage($event, fallback)"
+              >
+            </div>
           </div>
           <div
             class="s2-hud"
@@ -244,7 +250,7 @@ function hideBrokenImage(event: Event): void {
           <div class="layer">
             <img
               class="scene-bg"
-              src="/mock/pictures/p05.jpg"
+              :src="homePicture(5)"
               alt=""
               loading="lazy"
               @error="hideBrokenImage"
@@ -536,7 +542,7 @@ function hideBrokenImage(event: Event): void {
           </div>
           <figure class="gen-card">
             <img
-              src="/mock/pictures/p06.jpg"
+              :src="homePicture(6)"
               alt="AI 生成的暖色混凝土建筑视觉素材"
               loading="lazy"
               @error="hideBrokenImage"
