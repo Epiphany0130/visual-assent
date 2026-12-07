@@ -94,7 +94,7 @@ function hideBrokenImage(event: Event): void {
         </div>
       </nav>
       <div class="hdr-right">
-        <span class="hdr-status">EST. 2026 · 山东</span>
+        <span class="hdr-status">UTC+08:00 · SHANDONG</span>
         <RouterLink
           class="btn-pre"
           to="/gallery"
@@ -161,8 +161,8 @@ function hideBrokenImage(event: Event): void {
                 把散落在硬盘、聊天记录和网盘里的视觉资产，收进一个可检索、可协作、可追溯的云端图库。
               </p>
               <div class="s1-meta">
-                <span>EST. 2026</span>
-                <span>山东</span>
+                <span>UTC+08:00</span>
+                <span>SHANDONG</span>
                 <span>SCROLL TO BEGIN</span>
               </div>
             </div>

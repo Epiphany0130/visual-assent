@@ -4,8 +4,9 @@ test('renders six chapters and a gallery CTA', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /每一帧/ })).toBeVisible()
   await expect(page.getByText('06 / THE ARCHIVE')).toBeAttached()
-  await expect(page.locator('.hdr-status')).toHaveText('EST. 2026 · 山东')
-  await expect(page.locator('.s1-meta').getByText('山东', { exact: true })).toBeAttached()
+  await expect(page.locator('.hdr-status')).toHaveText('UTC+08:00 · SHANDONG')
+  await expect(page.locator('.s1-meta').getByText('UTC+08:00', { exact: true })).toBeAttached()
+  await expect(page.locator('.s1-meta').getByText('SHANDONG', { exact: true })).toBeAttached()
   await expect(page.getByRole('link', { name: /进入素材库/ }).first()).toHaveAttribute(
     'href',
     '/gallery'
