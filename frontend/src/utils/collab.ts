@@ -29,7 +29,7 @@ function currentOrigin(): string {
  * 把 HTTP API 基址解析成协作 WebSocket 地址：
  * `/api` → `ws://host/api/ws/picture/edit?pictureId=...`，`https` → `wss`。
  */
-export function resolveCollabUrl(pictureId: string, apiBase = '/api'): string {
+export function resolveCollabUrl(pictureId: string, apiBase = import.meta.env.VITE_API_BASE ?? '/api'): string {
   const base = new URL(apiBase, currentOrigin())
   const protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
   const path = `${base.pathname.replace(/\/+$/, '')}/ws/picture/edit`

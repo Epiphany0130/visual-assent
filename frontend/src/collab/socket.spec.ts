@@ -14,6 +14,7 @@ class MockWebSocket {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   MockWebSocket.instances = []
 })
 
@@ -38,6 +39,18 @@ describe('createCollabSocket', () => {
 
     expect(MockWebSocket.instances[0]?.url).toBe(
       'wss://lumen.example.com/api/ws/picture/edit?pictureId=p02'
+    )
+  })
+
+  it('uses the deployed API subpath so the WebSocket shares the login cookie path', () => {
+    vi.stubGlobal('location', { origin: 'https://lumen.example.com' })
+    vi.stubGlobal('WebSocket', MockWebSocket)
+    vi.stubEnv('VITE_API_BASE', '/visual-assets/api')
+
+    createCollabSocket('123')
+
+    expect(MockWebSocket.instances[0]?.url).toBe(
+      'wss://lumen.example.com/visual-assets/api/ws/picture/edit?pictureId=123'
     )
   })
 })
