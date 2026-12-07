@@ -38,6 +38,7 @@ public class CurationService {
 
     public record Brief(int count, String orientation, int minWidth, int minHeight,
                         String color, String category, List<String> tags) {}
+    public record LocalizedKeywords(List<String> keywords) {}
     public record Ranked(List<Curation.Pick> picks) {}
     public record Tile(String id, String note, String difference, String name, String imageUrl) {}
     public record Board(String id, String prompt, int count, int layout, List<Tile> matches, List<Tile> similar) {}
@@ -50,12 +51,14 @@ public class CurationService {
                 将用户的图片策展需求转换成 JSON 对象。字段为 count（默认8，1到20）、
                 orientation（landscape、portrait、square 或 any）、minWidth、minHeight（没有则0）、
                 color（颜色或冷暖色调）、category（图库分类）、tags（优先提取3到6个短检索词）。
-                tags 优先包含画面主体、场景、风格及常用同义词，例如「海边公路」可用「海边」「海岸」「公路」。
-                避免整句需求、数量和尺寸进入 tags。无颜色或分类则返回空字符串，
+                图库中的图片描述和标签主要使用简体中文。color、category、tags 必须使用简体中文短词，
+                orientation 则使用前述英文枚举。tags 优先包含画面主体、场景、风格及常用同义词；
+                例如「海边公路」可用「海边」「海岸」「公路」，「暖色自然」可用「自然风光」「树林」「金黄」「夕阳」。
+                避免整句需求、数量、尺寸及活动用途进入 tags。无颜色或分类则返回空字符串，
                 没有可提取的检索词则返回空数组。只返回 JSON。
                 """, prompt, Brief.class);
         int count = brief.count() <= 0 ? 8 : Math.min(20, brief.count());
-        Map<String, Picture> candidates = candidates(brief, count);
+        Map<String, Picture> candidates = candidates(searchKeywords(prompt, brief), count);
         if (candidates.isEmpty()) {
             return new Board(null, prompt, count, 1, List.of(), List.of());
         }
@@ -79,14 +82,35 @@ public class CurationService {
         return new Board(null, prompt, count, 1, tiles(selection, candidates), List.of());
     }
 
-    private Map<String, Picture> candidates(Brief brief, int count) {
-        List<String> terms = new ArrayList<>();
-        if (brief.tags() != null) terms.addAll(brief.tags());
-        if (brief.category() != null) terms.add(brief.category());
-        if (brief.color() != null) terms.add(brief.color());
-        List<String> keywords = terms.stream().filter(term -> term != null && !term.isBlank())
-                .map(term -> Curation.truncate(term.strip(), 32)).distinct().limit(8).toList();
+    private List<String> searchKeywords(String prompt, Brief brief) {
+        List<String> subjects = brief.tags() == null ? List.of() : brief.tags().stream()
+                .filter(term -> term != null && !term.isBlank()).limit(6).toList();
+        List<String> terms = new ArrayList<>(subjects);
+        if (brief.category() != null && !brief.category().isBlank()) terms.add(brief.category());
+        if (brief.color() != null && !brief.color().isBlank()) terms.add(brief.color());
 
+        List<String> sourceTerms = subjects.isEmpty() ? terms : subjects;
+        if (!sourceTerms.isEmpty() && sourceTerms.stream().noneMatch(CurationService::containsHan)) {
+            LocalizedKeywords localized = ask("""
+                    这是一份图片检索需求，图库图片描述主要使用简体中文。把输入的外语检索词
+                    转成最多 6 个常用简体中文图像关键词，保留原需求中的主体、场景和色调。
+                    例如 warm、forest、autumn 可以转为 暖色、森林、秋天、秋叶、金黄。
+                    只返回 JSON 对象 {"keywords":["中文短词"]}。
+                    """, encode(Map.of("prompt", prompt, "terms", terms)), LocalizedKeywords.class);
+            if (localized.keywords() != null) {
+                terms.addAll(0, localized.keywords().stream()
+                        .filter(term -> term != null && containsHan(term)).limit(6).toList());
+            }
+        }
+        return terms.stream().map(term -> Curation.truncate(term.strip(), 32))
+                .filter(term -> !term.isEmpty()).distinct().limit(8).toList();
+    }
+
+    private static boolean containsHan(String term) {
+        return term.codePoints().anyMatch(codePoint -> Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN);
+    }
+
+    private Map<String, Picture> candidates(List<String> keywords, int count) {
         // Match across all approved public images, then select one row per image URL.
         var analyzed = candidateQuery();
         if (keywords.isEmpty()) {

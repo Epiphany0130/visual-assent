@@ -7,7 +7,8 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guyuqi.backend.model.entity.Picture;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.springframework.ai.chat.client.ChatClient;
 
@@ -18,8 +19,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class CurationServiceTest {
-    @Test
-    void searchesAiAnalysisAcrossPublicImagesBeforeRankingUniqueResults() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void searchesAiAnalysisAcrossPublicImagesBeforeRankingUniqueResults(boolean englishKeywords) {
         var configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(false);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(configuration, "curation-test"), Picture.class);
@@ -48,6 +50,7 @@ class CurationServiceTest {
                 var params = query.getParamNameValuePairs();
                 assertTrue(params.containsValue("%海边%"));
                 assertTrue(params.containsValue("%公路%"));
+                assertEquals(englishKeywords, params.containsValue("%coast%"));
                 return List.of(photo);
             }
             if (!sql.contains("GROUP BY")) return List.of(photo);
@@ -57,7 +60,10 @@ class CurationServiceTest {
         var chat = mock(ChatClient.Builder.class, RETURNS_DEEP_STUBS);
         var response = chat.build().prompt().system(anyString()).user(anyString()).call();
         when(response.entity(CurationService.Brief.class)).thenReturn(
-                new CurationService.Brief(2, "landscape", 2000, 1000, "", "", List.of("海边", "公路")));
+                new CurationService.Brief(2, "landscape", 2000, 1000, "", "",
+                        englishKeywords ? List.of("coast", "road") : List.of("海边", "公路")));
+        when(response.entity(CurationService.LocalizedKeywords.class)).thenReturn(
+                new CurationService.LocalizedKeywords(List.of("海边", "公路")));
         when(response.entity(CurationService.Ranked.class)).thenReturn(new CurationService.Ranked(
                 List.of(new Curation.Pick("81", "海岸公路主题可用", ""))));
 
@@ -66,6 +72,7 @@ class CurationServiceTest {
         assertEquals(List.of("81"), board.matches().stream().map(CurationService.Tile::id).toList());
         assertEquals("方向或尺寸与要求不同", board.matches().getFirst().difference());
         assertTrue(board.similar().isEmpty());
+        verify(response, times(englishKeywords ? 1 : 0)).entity(CurationService.LocalizedKeywords.class);
         verify(pictures, times(3)).list(ArgumentMatchers.<Wrapper<Picture>>any());
     }
 }
