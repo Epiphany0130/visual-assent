@@ -50,6 +50,7 @@ const pollError = ref('')
 const spaces = ref<SpaceVO[]>([])
 const targetsLoading = ref(false)
 const selectedTargetId = ref('')
+const saveName = ref('')
 const saving = ref(false)
 const discardOpen = ref(false)
 const discarding = ref(false)
@@ -75,6 +76,9 @@ const submitDisabled = computed(() => submitting.value || isActive.value)
 const displayResult = computed(() =>
   submitting.value || isActive.value ? lastResult.value : taskStatus.value
 )
+watch(() => displayResult.value?.taskId, () => {
+  saveName.value = ''
+})
 const showingPreviousResult = computed(
   () => (submitting.value || isActive.value) && lastResult.value !== null
 )
@@ -156,7 +160,7 @@ async function saveResult(): Promise<void> {
       selectedTargetId.value === 'public'
         ? undefined
         : spaces.value.find((item) => item.id === selectedTargetId.value)
-    const picture = await aiApi.save(result.taskId, space?.id)
+    const picture = await aiApi.save(result.taskId, space?.id, saveName.value.trim() || undefined)
     const patch: Partial<AiTaskStatus> = {
       imageUrl: picture.url,
       pictureId: picture.id,
@@ -582,6 +586,19 @@ onBeforeUnmount(() => {
                     {{ spaceTypeLabel(space) }} · {{ space.spaceName }}
                   </option>
                 </select>
+                <div class="ai__field">
+                  <label class="ai__label" for="ai-save-name">图片名称</label>
+                  <input
+                    id="ai-save-name"
+                    v-model="saveName"
+                    class="ai__select"
+                    data-test="save-name"
+                    type="text"
+                    maxlength="128"
+                    placeholder="留空使用默认名称"
+                    :disabled="saving || discarding"
+                  >
+                </div>
                 <p
                   v-if="targetsLoading"
                   class="ai__note"
