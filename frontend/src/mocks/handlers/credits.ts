@@ -4,9 +4,9 @@ import { mockUsers } from '../data/users'
 import { getMockSession } from '../session'
 
 const prices: CreditPrice[] = [
-  { action: 'GENERATE', label: '生图', points: 30 },
-  { action: 'EDIT', label: '整图编辑', points: 100 },
-  { action: 'EXPAND', label: '扩图', points: 30 },
+  { action: 'GENERATE', label: '生图', points: 10 },
+  { action: 'EDIT', label: '整图编辑', points: 20 },
+  { action: 'EXPAND', label: '扩图', points: 10 },
   { action: 'PROMPT', label: '提示词优化', points: 1 },
   { action: 'CURATION', label: 'AI 策展', points: 3 },
   { action: 'IMAGE_SEARCH', label: '以图搜图', points: 2 },

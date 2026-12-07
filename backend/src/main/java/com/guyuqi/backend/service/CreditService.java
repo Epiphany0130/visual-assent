@@ -33,7 +33,7 @@ public class CreditService {
     private static final ZoneId PLAN_ZONE = ZoneId.of("Asia/Shanghai");
 
     public enum Action {
-        GENERATE("生图", 30), EDIT("整图编辑", 100), EXPAND("扩图", 30),
+        GENERATE("生图", 10), EDIT("整图编辑", 20), EXPAND("扩图", 10),
         PROMPT("提示词优化", 1), CURATION("AI 策展", 3), IMAGE_SEARCH("以图搜图", 2),
         IMAGE_ANALYSIS("上传分析、标签与 OCR", 1);
 

@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
         :disabled="busy || (mode === 'edit' && !prompt.trim())"
         @click="generate"
       >
-        {{ resultUrl ? '重新生成' : '生成预览' }} · {{ mode === 'expand' ? 30 : 100 }} 分
+        {{ resultUrl ? '重新生成' : '生成预览' }} · {{ mode === 'expand' ? 10 : 20 }} 分
       </button>
       <button
         v-if="resultUrl"

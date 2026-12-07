@@ -37,13 +37,14 @@ class CreditServiceTest {
 
     @Test
     void reservesBeforeWorkAndRefundsOnlyOnce() {
-        String edit = credits.reserve(7L, CreditService.Action.GENERATE);
-        credits.reserve(7L, CreditService.Action.EXPAND);
+        String edit = credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EDIT);
         assertEquals(0, credits.overview(7L).available());
         assertThrows(BusinessException.class, () -> credits.reserve(7L, CreditService.Action.GENERATE));
         credits.finish(edit, false);
         credits.finish(edit, false);
-        assertEquals(30, credits.overview(7L).available());
+        assertEquals(20, credits.overview(7L).available());
         assertEquals(60, credits.overview(8L).available());
     }
 
@@ -53,8 +54,11 @@ class CreditServiceTest {
         credits.addPurchase(7L, 100, "mail-order-7", 1L);
         String first = credits.reserve(7L, CreditService.Action.GENERATE);
         credits.finish(first, true);
+        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EXPAND);
         String second = credits.reserve(7L, CreditService.Action.EDIT);
-        assertEquals(30, credits.overview(7L).purchased());
+        assertEquals(80, credits.overview(7L).purchased());
         var nextMonth = at("2026-12-31T16:00:00Z");
         nextMonth.finish(second, false);
         assertEquals(60, nextMonth.overview(7L).gift());
@@ -67,8 +71,9 @@ class CreditServiceTest {
             throw new IllegalStateException("provider failed");
         }));
         assertEquals(60, credits.overview(7L).available());
-        credits.charge(7L, CreditService.Action.EXPAND, () -> "image");
-        credits.reserve(7L, CreditService.Action.GENERATE);
+        credits.charge(7L, CreditService.Action.EDIT, () -> "image");
+        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EDIT);
         assertThrows(BusinessException.class, () -> credits.charge(7L, CreditService.Action.PROMPT, () -> {
             fail("provider must not be called");
             return null;
@@ -77,8 +82,9 @@ class CreditServiceTest {
 
     @Test
     void skippingAnUnaffordableAnalysisDoesNotRollBackTheCaller() {
-        credits.reserve(7L, CreditService.Action.GENERATE);
-        credits.reserve(7L, CreditService.Action.EXPAND);
+        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EDIT);
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             assertThrows(BusinessException.class, () -> credits.reserve(7L, CreditService.Action.IMAGE_ANALYSIS));
             assertFalse(status.isRollbackOnly());
@@ -100,13 +106,14 @@ class CreditServiceTest {
 
     @Test
     void simultaneousRequestsCannotOverspend() throws Exception {
-        credits.reserve(7L, CreditService.Action.GENERATE);
+        credits.reserve(7L, CreditService.Action.EDIT);
+        credits.reserve(7L, CreditService.Action.EDIT);
         var start = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             java.util.concurrent.Callable<Boolean> reserve = () -> {
                 start.await();
                 try {
-                    credits.reserve(7L, CreditService.Action.EXPAND);
+                    credits.reserve(7L, CreditService.Action.EDIT);
                     return true;
                 } catch (BusinessException insufficient) {
                     assertEquals(40200, insufficient.getCode());
@@ -132,6 +139,14 @@ class CreditServiceTest {
         assertEquals(50, credits.overview(7L).gift());
         assertEquals(500, credits.overview(7L).purchased());
         assertEquals(550, credits.overview(7L).available());
+    }
+
+    @Test
+    void reportsThePublishedImagePrices() {
+        var prices = credits.overview(7L).prices();
+        assertEquals(10, prices.stream().filter(p -> p.action() == CreditService.Action.GENERATE).findFirst().orElseThrow().points());
+        assertEquals(10, prices.stream().filter(p -> p.action() == CreditService.Action.EXPAND).findFirst().orElseThrow().points());
+        assertEquals(20, prices.stream().filter(p -> p.action() == CreditService.Action.EDIT).findFirst().orElseThrow().points());
     }
 
     private CreditService at(String instant) {
