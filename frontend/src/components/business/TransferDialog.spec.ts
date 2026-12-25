@@ -11,7 +11,7 @@ vi.mock('@/api/spaces', () => ({
 }))
 
 vi.mock('@/api/transfers', () => ({
-  transferApi: { add: vi.fn() }
+  transferApi: { add: vi.fn(), getVO: vi.fn() }
 }))
 
 vi.mock('@/stores/user', () => ({
@@ -61,6 +61,9 @@ beforeEach(() => {
     membership('s04', 'LUMEN 官方素材')
   ])
   vi.mocked(transferApi.add).mockResolvedValue('t99')
+  vi.mocked(transferApi.getVO).mockResolvedValue({
+    id: 't99', pictureId: 'p34', userId: 'u01', transferType: 'MOVE', reviewStatus: 0, status: 0
+  })
 })
 
 describe('TransferDialog', () => {
@@ -83,6 +86,28 @@ describe('TransferDialog', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="transfer-target-public"]').exists()).toBe(false)
+  })
+
+  it('excludes read-only teams and reports an immediate move from the user’s private space', async () => {
+    vi.mocked(spaceUserApi.listMy).mockResolvedValue([
+      membership('s02', '设计组'),
+      { ...membership('s03', '只读组'), spaceRole: 'viewer' }
+    ])
+    vi.mocked(transferApi.getVO).mockResolvedValue({
+      id: 't99', pictureId: 'p34', userId: 'u01', transferType: 'MOVE',
+      sourceSpaceId: 's01', targetSpaceId: 's02', reviewStatus: 1, status: 1
+    })
+    const wrapper = mountDialog({ ...transferPicture, spaceId: 's01', userId: 'u01' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="transfer-target-s03"]').exists()).toBe(false)
+    await wrapper.get('[data-test="transfer-target-s02"]').trigger('click')
+    expect(wrapper.get('[data-test="transfer-submit"]').text()).toContain('移动')
+    expect(wrapper.text()).not.toContain('需管理员审核')
+    await wrapper.get('[data-test="transfer-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('已移动')
+    expect(wrapper.text()).not.toContain('待审核')
+    expect(wrapper.emitted('submitted')?.[0]).toEqual(['t99', expect.objectContaining({ status: 1 })])
   })
 
   it('filters targets by space name', async () => {
@@ -113,7 +138,7 @@ describe('TransferDialog', () => {
     const success = wrapper.get('[data-test="transfer-dialog-success"]')
     expect(success.text()).toContain('待审核')
     expect(success.text()).toContain('t99')
-    expect(wrapper.emitted('submitted')).toEqual([['t99']])
+    expect(wrapper.emitted('submitted')).toEqual([['t99', expect.objectContaining({ reviewStatus: 0 })]])
   })
 
   it('submits to the selected space with its targetSpaceId', async () => {

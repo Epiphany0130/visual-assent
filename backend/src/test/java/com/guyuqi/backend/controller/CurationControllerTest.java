@@ -53,8 +53,8 @@ class CurationControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"8, 0", "3, 1"})
-    void rejectsOtherUsersPrivateSpacesAndTeamSpaces(long ownerId, int type) {
+    @CsvSource({"8, 0", "3, 99"})
+    void rejectsOtherUsersPrivateSpacesAndUnknownTypes(long ownerId, int type) {
         stubSpace(ownerId, type);
 
         assertThrows(BusinessException.class, () -> controller.collect(7L, 42L, request));

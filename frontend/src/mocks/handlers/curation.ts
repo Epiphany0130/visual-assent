@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import type { Board, Tile } from '@/utils/curation'
 import { mockPictures } from '../data/pictures'
 import { mockSpaces } from '../data/spaces'
+import { canUploadToTeam } from '../permissions'
 import { getMockSession } from '../session'
 
 type Snapshot = Pick<Board, 'prompt' | 'count' | 'layout'> & {
@@ -122,13 +123,14 @@ export const curationHandlers = [
     const photo = publicPictures().find(item => item.id === params.id)
     if (!photo) return fail(40400, '公共图片不存在')
     const spaceId = new URL(request.url).searchParams.get('spaceId')
-    if (!spaceId) return fail(40000, '请选择私有空间')
-    const space = mockSpaces.find(item => item.id === spaceId && item.userId === user.id && item.spaceType === 0)
-    if (!space) return fail(40400, '所选私有空间不可用')
+    if (!spaceId) return fail(40000, '请选择目标空间')
+    const space = mockSpaces.find(item => item.id === spaceId
+      && ((item.userId === user.id && item.spaceType === 0) || canUploadToTeam(item, user)))
+    if (!space) return fail(40400, '所选空间不可用')
     const size = photo.picSize ?? 0
     if ((space.totalCount ?? 0) >= (space.maxCount ?? 0)
         || (space.totalSize ?? 0) + size > (space.maxSize ?? 0)) {
-      return fail(40000, '私有空间额度不足')
+      return fail(40000, '空间额度不足')
     }
     mockPictures.unshift({ ...photo, id: crypto.randomUUID(), userId: user.id, spaceId: space.id })
     space.totalCount = (space.totalCount ?? 0) + 1

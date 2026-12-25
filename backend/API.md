@@ -748,9 +748,15 @@
 
 ## 6. 图片流转模块
 
+### `POST /curation/collect/{id}?spaceId={spaceId}` 🔑
+
+把已过审的公共图片复制到自己的个人空间或有 `picture:upload` 权限的团队空间。接口沿用上传流程校验权限和额度，保留公共原图，成功时返回目标空间 ID。此操作不创建流转申请。
+
 ### `POST /picture/transfer/add` 🏠
 
-发起图片流转（将图片从一个空间移动到另一个空间）。需要 `picture:transfer` 权限。
+发起图片移动需要源空间的 `picture:transfer` 权限，移入空间还需要目标空间的 `picture:upload` 权限。
+
+将自己个人空间中本人上传的图片移入有上传权限的团队时，系统在同一事务中完成移动、更新两边用量并记录流转，返回的记录为已通过、已执行。其他流转（包括移入公共图库）仍需审核。流转不改变图片本身的内容审核状态。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -796,7 +802,7 @@
 | reason | String | 流转原因 |
 | reviewStatus | Integer | 0-待审核 1-通过 2-拒绝 |
 | reviewMessage | String | 审核信息 |
-| status | Integer | 0-失败 1-成功 |
+| status | Integer | 0-未执行 1-已执行 |
 | createTime | Date | 创建时间 |
 
 ---

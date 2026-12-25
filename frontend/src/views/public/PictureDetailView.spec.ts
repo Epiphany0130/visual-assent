@@ -5,7 +5,7 @@ import { curationApi } from '@/api/curation'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
-import { spaceApi } from '@/api/spaces'
+import { spaceApi, spaceUserApi } from '@/api/spaces'
 import { transferApi } from '@/api/transfers'
 import type { PictureTransferVO, PictureVO, SpaceVO } from '@/api/types'
 import PictureDetailView from './PictureDetailView.vue'
@@ -23,7 +23,8 @@ vi.mock('@/api/transfers', () => ({
 }))
 
 vi.mock('@/api/spaces', () => ({
-  spaceApi: { getVO: vi.fn(), listPage: vi.fn() }
+  spaceApi: { getVO: vi.fn(), listPage: vi.fn() },
+  spaceUserApi: { listMy: vi.fn() }
 }))
 
 vi.mock('@/api/curation', () => ({ curationApi: { collect: vi.fn() } }))
@@ -89,6 +90,8 @@ async function mountDetail(id = 'p01') {
 
 beforeEach(() => {
   localStorage.clear()
+  vi.mocked(spaceUserApi.listMy).mockResolvedValue([])
+  vi.mocked(curationApi.collect).mockReset()
   vi.mocked(pictureApi.getVO).mockReset()
   vi.mocked(pictureApi.getVO).mockResolvedValue(fullPicture)
   vi.mocked(logApi.download).mockReset()
@@ -225,6 +228,9 @@ it('downloads and shares through the utilities and logs without blocking', async
 })
 
 it('opens the transfer dialog for a permitted picture and shows the pending record after submitting', async () => {
+  vi.mocked(transferApi.getVO).mockResolvedValueOnce({
+    id: 't99', pictureId: 'p01', userId: 'u01', transferType: 'MOVE', reviewStatus: 0, status: 0
+  })
   vi.mocked(pictureApi.getVO).mockResolvedValue({
     ...fullPicture,
     permissionList: ['picture:view', 'picture:transfer']
@@ -331,4 +337,27 @@ it('waits for an explicit private space selection and submits that space ID', as
 
   expect(curationApi.collect).toHaveBeenCalledWith('p01', '9007199254740993')
   expect(wrapper.get('[data-test="action-status"]').text()).toContain('第二个私有空间')
+})
+
+
+it('offers writable teams even without a private space, and submits a copy to the chosen team', async () => {
+  vi.mocked(spaceApi.listPage).mockResolvedValue({ current: 1, pageSize: 20, total: 0, records: [] })
+  vi.mocked(spaceUserApi.listMy).mockResolvedValue([
+    { id: 'm1', spaceId: 's02', userId: 'u01', spaceRole: 'editor',
+      space: { id: 's02', spaceType: 1, spaceName: '设计组', permissionList: [] } },
+    { id: 'm2', spaceId: 's03', userId: 'u01', spaceRole: 'viewer',
+      space: { id: 's03', spaceType: 1, spaceName: '只读组' } }
+  ])
+  vi.mocked(curationApi.collect).mockResolvedValue('s02')
+  const { wrapper } = await mountDetail()
+  await wrapper.get('[data-test="action-collect"]').trigger('click')
+  await flushPromises()
+  const select = wrapper.get('select')
+  expect(select.text()).toContain('设计组')
+  expect(select.text()).not.toContain('只读组')
+  await select.setValue('s02')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(curationApi.collect).toHaveBeenCalledWith('p01', 's02')
+  expect(wrapper.get('[data-test="action-status"]').text()).toContain('设计组')
 })

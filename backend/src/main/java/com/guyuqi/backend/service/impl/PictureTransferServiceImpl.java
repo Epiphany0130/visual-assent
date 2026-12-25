@@ -18,6 +18,7 @@ import com.guyuqi.backend.model.entity.PictureTransfer;
 import com.guyuqi.backend.model.entity.Space;
 import com.guyuqi.backend.model.entity.User;
 import com.guyuqi.backend.model.enums.PictureReviewStatusEnum;
+import com.guyuqi.backend.model.enums.SpaceTypeEnum;
 import com.guyuqi.backend.model.vo.picture.PictureTransferVO;
 import com.guyuqi.backend.model.vo.space.SpaceVO;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
@@ -31,10 +32,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -59,27 +60,27 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
     private LogService logService;
 
     @Resource
-    private TransactionTemplate transactionTemplate;
-
-    @Resource
     private SpaceUserAuthManager spaceUserAuthManager;
 
     /**
      * 发起图片流转
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long transferPicture(PictureTransferRequest pictureTransferRequest, User loginUser) {
         ThrowUtils.throwIf(pictureTransferRequest == null, ErrorCode.PARAMS_ERROR);
         Long pictureId = pictureTransferRequest.getPictureId();
         Long targetSpaceId = pictureTransferRequest.getTargetSpaceId();
         ThrowUtils.throwIf(pictureId == null || pictureId <= 0, ErrorCode.PARAMS_ERROR, "图片 id 不能为空");
 
-        // 查询图片
-        Picture picture = pictureService.getById(pictureId);
+        // 串行处理同一张图的申请，避免并发请求重复移动或留下来源已失效的申请。
+        Picture picture = pictureService.lambdaQuery().eq(Picture::getId, pictureId).last("FOR UPDATE").one();
         ThrowUtils.throwIf(picture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
 
         // 校验用户权限：图片所有者 或 源空间管理员
         Long sourceSpaceId = picture.getSpaceId();
+        ThrowUtils.throwIf(Objects.equals(sourceSpaceId, targetSpaceId), ErrorCode.PARAMS_ERROR, "目标空间不能与源空间相同");
+        boolean ownPrivatePicture = false;
         if (sourceSpaceId != null) {
             // 图片在空间中，需要校验空间权限
             Space sourceSpace = spaceService.getById(sourceSpaceId);
@@ -89,6 +90,9 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
             if (!permissionList.contains(SpaceUserPermissionConstant.PICTURE_TRANSFER)) {
                 throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "没有源空间的权限");
             }
+            ownPrivatePicture = SpaceTypeEnum.getEnumByValue(sourceSpace.getSpaceType()) == SpaceTypeEnum.PRIVATE
+                    && loginUser.getId().equals(sourceSpace.getUserId())
+                    && loginUser.getId().equals(picture.getUserId());
         } else {
             // 图片在公共图库，只有图片所有者或管理员可以操作
             if (!picture.getUserId().equals(loginUser.getId()) && !userService.isAdmin(loginUser)) {
@@ -96,10 +100,15 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
             }
         }
 
-        // 校验目标空间
+        boolean directMove = false;
         if (targetSpaceId != null) {
             Space targetSpace = spaceService.getById(targetSpaceId);
             ThrowUtils.throwIf(targetSpace == null, ErrorCode.NOT_FOUND_ERROR, "目标空间不存在");
+
+            ThrowUtils.throwIf(!spaceUserAuthManager.getPermissionList(targetSpace, loginUser)
+                            .contains(SpaceUserPermissionConstant.PICTURE_UPLOAD),
+                    ErrorCode.NO_AUTH_ERROR, "没有目标空间的上传权限");
+            directMove = ownPrivatePicture && SpaceTypeEnum.getEnumByValue(targetSpace.getSpaceType()) == SpaceTypeEnum.TEAM;
 
             // 校验目标空间额度
             ThrowUtils.throwIf(targetSpace.getTotalCount() >= targetSpace.getMaxCount(),
@@ -124,11 +133,19 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
         pictureTransfer.setUserName(loginUser.getUserName());
         pictureTransfer.setTransferType("move");
         pictureTransfer.setReason(pictureTransferRequest.getReason());
-        pictureTransfer.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
-        pictureTransfer.setStatus(1);
+        pictureTransfer.setReviewStatus(directMove ? PictureReviewStatusEnum.PASS.getValue()
+                : PictureReviewStatusEnum.REVIEWING.getValue());
+        if (directMove) {
+            pictureTransfer.setReviewMessage("本人图片直接移入团队空间，无需审核");
+            pictureTransfer.setReviewTime(new Date());
+        }
+        pictureTransfer.setStatus(0);
 
         boolean result = this.save(pictureTransfer);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "创建流转记录失败");
+        if (directMove) {
+            executeTransfer(pictureTransfer.getId());
+        }
 
         // 记录日志
         LogAddRequest logAddRequest = new LogAddRequest();
@@ -188,7 +205,10 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
         updateTransfer.setReviewerId(loginUser.getId());
         updateTransfer.setReviewTime(new Date());
 
-        boolean result = this.updateById(updateTransfer);
+        boolean result = this.lambdaUpdate()
+                .eq(PictureTransfer::getId, transferId)
+                .eq(PictureTransfer::getReviewStatus, PictureReviewStatusEnum.REVIEWING.getValue())
+                .update(updateTransfer);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "审核失败");
 
         // 如果审核通过，执行流转操作
@@ -214,52 +234,52 @@ public class PictureTransferServiceImpl extends ServiceImpl<PictureTransferMappe
      * 执行流转操作
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void executeTransfer(Long transferId) {
         PictureTransfer pictureTransfer = this.getById(transferId);
         ThrowUtils.throwIf(pictureTransfer == null, ErrorCode.NOT_FOUND_ERROR, "流转记录不存在");
 
-        // 查询图片
-        Picture picture = pictureService.getById(pictureTransfer.getPictureId());
+        ThrowUtils.throwIf(pictureTransfer.getReviewStatus() != PictureReviewStatusEnum.PASS.getValue(),
+                ErrorCode.OPERATION_ERROR, "流转尚未通过");
+        Picture picture = pictureService.lambdaQuery().eq(Picture::getId, pictureTransfer.getPictureId())
+                .last("FOR UPDATE").one();
         ThrowUtils.throwIf(picture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
 
         Long sourceSpaceId = pictureTransfer.getSourceSpaceId();
         Long targetSpaceId = pictureTransfer.getTargetSpaceId();
         Long picSize = picture.getPicSize();
 
-        // 事务操作
-        transactionTemplate.execute(status -> {
-            // 1. 更新图片的空间 id（使用 lambdaUpdate 确保 null 值也能更新）
-            pictureService.lambdaUpdate()
-                    .eq(Picture::getId, picture.getId())
-                    .set(Picture::getSpaceId, targetSpaceId)
+        ThrowUtils.throwIf(!Objects.equals(sourceSpaceId, picture.getSpaceId()),
+                ErrorCode.OPERATION_ERROR, "图片所属空间已变化");
+        boolean moved = pictureService.lambdaUpdate()
+                .eq(Picture::getId, picture.getId())
+                .set(Picture::getSpaceId, targetSpaceId)
+                .update();
+        ThrowUtils.throwIf(!moved, ErrorCode.OPERATION_ERROR, "移动图片失败");
+
+        if (sourceSpaceId != null) {
+            boolean released = spaceService.lambdaUpdate()
+                    .eq(Space::getId, sourceSpaceId)
+                    .setSql("totalSize = totalSize - {0}, totalCount = totalCount - 1", picSize)
                     .update();
+            ThrowUtils.throwIf(!released, ErrorCode.OPERATION_ERROR, "源空间额度更新失败");
+        }
 
-            // 2. 更新源空间额度
-            if (sourceSpaceId != null) {
-                spaceService.lambdaUpdate()
-                        .eq(Space::getId, sourceSpaceId)
-                        .setSql("totalSize = totalSize - " + picSize)
-                        .setSql("totalCount = totalCount - 1")
-                        .update();
-            }
+        if (targetSpaceId != null) {
+            // 并发上传或审核等待期间，目标的剩余额度可能已变化。
+            boolean reserved = spaceService.lambdaUpdate()
+                    .eq(Space::getId, targetSpaceId)
+                    .apply("totalCount < maxCount AND totalSize + {0} <= maxSize", picSize)
+                    .setSql("totalSize = totalSize + {0}, totalCount = totalCount + 1", picSize)
+                    .update();
+            ThrowUtils.throwIf(!reserved, ErrorCode.OPERATION_ERROR, "目标空间不可用或额度不足");
+        }
 
-            // 3. 更新目标空间额度
-            if (targetSpaceId != null) {
-                spaceService.lambdaUpdate()
-                        .eq(Space::getId, targetSpaceId)
-                        .setSql("totalSize = totalSize + " + picSize)
-                        .setSql("totalCount = totalCount + 1")
-                        .update();
-            }
-
-            // 4. 更新流转记录状态
-            PictureTransfer updateTransfer = new PictureTransfer();
-            updateTransfer.setId(transferId);
-            updateTransfer.setStatus(1);
-            this.updateById(updateTransfer);
-
-            return true;
-        });
+        boolean executed = this.lambdaUpdate()
+                .eq(PictureTransfer::getId, transferId)
+                .set(PictureTransfer::getStatus, 1)
+                .update();
+        ThrowUtils.throwIf(!executed, ErrorCode.OPERATION_ERROR, "流转记录更新失败");
 
         log.info("图片流转执行成功, transferId={}, pictureId={}, from={}, to={}",
                 transferId, picture.getId(), sourceSpaceId, targetSpaceId);

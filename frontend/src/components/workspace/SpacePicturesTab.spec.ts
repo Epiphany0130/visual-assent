@@ -148,6 +148,16 @@ describe('SpacePicturesTab', () => {
     expect(viewer.find('[data-test="picture-transfer"]').exists()).toBe(false)
   })
 
+  it('refreshes the list and usage when a move has executed', async () => {
+    const wrapper = await mountTab(['picture:view', 'picture:transfer'])
+    await wrapper.get('[data-test="picture-transfer"]').trigger('click')
+    vi.mocked(pictureApi.listPage).mockResolvedValue(buildPage(1, 0))
+    wrapper.getComponent({ name: 'TransferDialog' }).vm.$emit('submitted', 't1', { reviewStatus: 1, status: 1 })
+    await flushPromises()
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.find('[data-test="space-detail-picture"]').exists()).toBe(false)
+  })
+
   it('opens the transfer dialog for the selected picture', async () => {
     const wrapper = await mountTab(['picture:view', 'picture:transfer'])
 

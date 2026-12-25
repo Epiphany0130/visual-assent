@@ -1,20 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { spaceApi, spaceUserApi } from '@/api/spaces'
+import { listPictureTargets } from '@/utils/pictureTargets'
 import { transferApi } from '@/api/transfers'
-import type { PictureVO, SpaceVO } from '@/api/types'
+import type { PictureTransferVO, PictureVO } from '@/api/types'
 import { useUserStore } from '@/stores/user'
 
 interface TransferTarget {
   id: string
   spaceName: string
   isPublic?: boolean
+  spaceType?: number
 }
 
 const PUBLIC_TARGET: TransferTarget = { id: 'public', spaceName: '公共图库', isPublic: true }
 
 const props = defineProps<{ open: boolean; picture: PictureVO }>()
-const emit = defineEmits<{ close: []; submitted: [transferId: string] }>()
+const emit = defineEmits<{ close: []; submitted: [transferId: string, record?: PictureTransferVO] }>()
 
 const store = useUserStore()
 
@@ -26,6 +27,8 @@ const loadError = ref('')
 const submitting = ref(false)
 const submitError = ref('')
 const submittedId = ref('')
+const submittedRecord = ref<PictureTransferVO>()
+const ownPrivatePicture = ref(false)
 
 const filteredTargets = computed(() => {
   const keyword = searchText.value.trim().toLowerCase()
@@ -33,7 +36,8 @@ const filteredTargets = computed(() => {
   return targets.value.filter((target) => target.spaceName.toLowerCase().includes(keyword))
 })
 
-const selectedTarget = computed(() => targets.value.find((target) => target.id === selectedId.value))
+const selectedTarget = computed(() => filteredTargets.value.find((target) => target.id === selectedId.value))
+const directMove = computed(() => ownPrivatePicture.value && selectedTarget.value?.spaceType === 1)
 
 function toMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback
@@ -48,37 +52,21 @@ function resetState(): void {
   submitting.value = false
   submitError.value = ''
   submittedId.value = ''
+  submittedRecord.value = undefined
+  ownPrivatePicture.value = false
 }
 
 async function loadTargets(): Promise<void> {
   loading.value = true
   loadError.value = ''
   const sourceSpaceId = props.picture.spaceId
-  const candidates: TransferTarget[] = []
-  const seen = new Set<string>(sourceSpaceId ? [sourceSpaceId] : [])
-
-  const addSpace = (space: SpaceVO | undefined): void => {
-    if (!space?.id || seen.has(space.id)) return
-    seen.add(space.id)
-    candidates.push({ id: space.id, spaceName: space.spaceName || space.id })
-  }
-
   try {
     const userId = store.user?.id
-    const [owned, memberships] = await Promise.all([
-      userId
-        ? spaceApi.listPage({ userId, current: 1, pageSize: 20 })
-        : Promise.resolve(null),
-      spaceUserApi.listMy().catch(() => [])
-    ])
-
-    // 源空间本身不参与流转；公共图库也不能"流转到公共图库"。
-    if (sourceSpaceId) candidates.push(PUBLIC_TARGET)
-    for (const space of owned?.records ?? []) addSpace(space)
-    for (const membership of memberships) {
-      if (membership.space?.spaceType === 1) addSpace(membership.space)
-    }
-
+    const spaces = userId ? await listPictureTargets(userId) : []
+    ownPrivatePicture.value = props.picture.userId === userId
+      && spaces.some((space) => space.id === sourceSpaceId && space.spaceType === 0)
+    const candidates: TransferTarget[] = spaces.filter((space) => space.id !== sourceSpaceId)
+    if (sourceSpaceId) candidates.unshift(PUBLIC_TARGET)
     targets.value = candidates
     selectedId.value = candidates[0]?.id ?? ''
   } catch (cause) {
@@ -106,7 +94,9 @@ async function submit(): Promise<void> {
       transferType: 'MOVE'
     })
     submittedId.value = transferId
-    emit('submitted', transferId)
+    // 申请已经创建。即使回查失败，也不能提示用户重复提交。
+    submittedRecord.value = await transferApi.getVO(transferId).catch(() => undefined)
+    emit('submitted', transferId, submittedRecord.value)
   } catch (cause) {
     submitError.value = toMessage(cause, '流转申请提交失败，请稍后重试')
   } finally {
@@ -164,8 +154,16 @@ watch(
         </button>
       </header>
 
-      <p class="transfer-dialog__hint">
-        「{{ picture.name }}」将转入所选空间，提交后需管理员审核。
+      <p
+        v-if="!submittedId && selectedTarget"
+        class="transfer-dialog__hint"
+      >
+        <template v-if="directMove">
+          「{{ picture.name }}」将立即移入「{{ selectedTarget.spaceName }}」，个人空间不再保留此图。
+        </template>
+        <template v-else>
+          「{{ picture.name }}」将在管理员审核通过后移入「{{ selectedTarget.spaceName }}」。
+        </template>
       </p>
 
       <label class="transfer-dialog__field">
@@ -241,7 +239,16 @@ watch(
         role="status"
         data-test="transfer-dialog-success"
       >
-        流转申请已提交，状态：待审核 · 记录 ID：{{ submittedId }}
+        <template v-if="submittedRecord?.status === 1">
+          已移动到「{{ selectedTarget?.spaceName }}」
+        </template>
+        <template v-else-if="submittedRecord?.reviewStatus === 0">
+          流转申请已提交，待审核
+        </template>
+        <template v-else>
+          已提交，请在图片详情查看流转状态
+        </template>
+        · 记录 ID：{{ submittedId }}
       </p>
 
       <footer class="transfer-dialog__actions">
@@ -252,15 +259,16 @@ watch(
           :disabled="submitting"
           @click="close"
         >
-          取消
+          {{ submittedId ? '完成' : '取消' }}
         </button>
         <button
+          v-if="!submittedId"
           type="submit"
           class="transfer-dialog__button transfer-dialog__button--primary"
           data-test="transfer-submit"
           :disabled="submitting || !selectedTarget || Boolean(submittedId)"
         >
-          {{ submitting ? '提交中…' : '提交申请' }}
+          {{ submitting ? '提交中…' : directMove ? '确认移动' : '提交申请' }}
         </button>
       </footer>
     </form>

@@ -7,7 +7,7 @@ import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
 import { spaceApi } from '@/api/spaces'
 import { transferApi } from '@/api/transfers'
-import type { LogAddRequest, PictureVO, SpaceVO } from '@/api/types'
+import type { LogAddRequest, PictureTransferVO, PictureVO, SpaceVO } from '@/api/types'
 import AppCover from '@/components/base/AppCover.vue'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
@@ -16,6 +16,7 @@ import PictureMeta from '@/components/business/PictureMeta.vue'
 import TransferDialog from '@/components/business/TransferDialog.vue'
 import { useUserStore } from '@/stores/user'
 import { downloadPicture, sharePicture } from '@/utils/download'
+import { listPictureTargets } from '@/utils/pictureTargets'
 import {
   clearTransferRecord,
   readTransferRecord,
@@ -88,17 +89,12 @@ async function openCollect() {
   collectSpaceId.value = ''
   actionMessage.value = ''
   try {
-    const spaces: SpaceVO[] = []
-    for (let currentPage = 1; ; currentPage++) {
-      const page = await spaceApi.listPage({ userId, spaceType: 0, current: currentPage, pageSize: 20 })
-      if (current !== requestId || !collectOpen.value) return
-      spaces.push(...page.records)
-      if (!page.records.length || page.current * page.pageSize >= page.total) break
-    }
+    const spaces = await listPictureTargets(userId)
+    if (current !== requestId || !collectOpen.value) return
     collectSpaces.value = spaces
   } catch (cause) {
     if (current === requestId && collectOpen.value) {
-      collectLoadError.value = cause instanceof Error ? cause.message : '私有空间加载失败，请重试'
+      collectLoadError.value = cause instanceof Error ? cause.message : '空间加载失败，请重试'
     }
   } finally {
     if (current === requestId) collectLoading.value = false
@@ -175,7 +171,7 @@ async function loadSpaceType(spaceId: string, current: number): Promise<void> {
   }
 }
 
-async function load(): Promise<void> {
+async function load(transfer?: PictureTransferVO): Promise<void> {
   const current = ++requestId
   const rawId = route.params.id
   const id = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '')
@@ -197,7 +193,8 @@ async function load(): Promise<void> {
     if (current !== requestId) return
     picture.value = detail
     if (detail.spaceId) loadSpaceType(detail.spaceId, current)
-    await loadTransferStatus(detail.id, current)
+    if (transfer?.pictureId === detail.id) showTransferStatus(transfer)
+    else await loadTransferStatus(detail.id, current)
   } catch (cause) {
     if (current !== requestId) return
     if (cause instanceof ApiError && (cause.code === 40400 || cause.status === 404)) {
@@ -221,19 +218,21 @@ function resetTransferStatus(): void {
   transferExecutionStatus.value = null
 }
 
+function showTransferStatus(record: PictureTransferVO): void {
+  transferRecordId.value = record.id
+  transferReviewStatus.value = record.reviewStatus
+  transferExecutionStatus.value = record.status
+}
+
 /** 本地记录只存 ID；挂载时回查最新审核状态，记录已被清理时同步清除。 */
 async function loadTransferStatus(pictureId: string, current: number): Promise<void> {
   const storedId = readTransferRecord(pictureId)
   if (!storedId) return
   transferRecordId.value = storedId
-  transferReviewStatus.value = 0
-  transferExecutionStatus.value = 0
   try {
     const record = await transferApi.getVO(storedId)
     if (current !== requestId) return
-    transferRecordId.value = record.id
-    transferReviewStatus.value = record.reviewStatus
-    transferExecutionStatus.value = record.status
+    showTransferStatus(record)
   } catch (cause) {
     if (current !== requestId) return
     if (cause instanceof ApiError && (cause.code === 40400 || cause.status === 404)) {
@@ -243,14 +242,14 @@ async function loadTransferStatus(pictureId: string, current: number): Promise<v
   }
 }
 
-function handleTransferSubmitted(transferId: string): void {
+function handleTransferSubmitted(transferId: string, record?: PictureTransferVO): void {
   const detail = picture.value
   if (!detail) return
   saveTransferRecord(detail.id, transferId)
-  transferRecordId.value = transferId
-  transferReviewStatus.value = 0
-  transferExecutionStatus.value = 0
   transferOpen.value = false
+  // 已移动时重新读取所属空间和用户在该空间的权限。
+  if (!record || record.status === 1) void load(record)
+  else showTransferStatus(record)
 }
 
 function retryImage(): void {
@@ -438,7 +437,7 @@ watch(
             :disabled="actionPending !== null || collectOpen || collectLoading"
             @click="openCollect"
           >
-            加入私有空间
+            加入空间
           </button>
           <button
             type="button"
@@ -480,7 +479,7 @@ watch(
             v-if="collectLoading"
             role="status"
           >
-            正在加载私有空间…
+            正在加载可用空间…
           </p>
           <p
             v-else-if="collectLoadError"
@@ -492,13 +491,13 @@ watch(
             v-else-if="!collectSpaces.length"
             role="status"
           >
-            请先在「我的空间」创建私有空间。
+            请先创建个人空间，或加入有上传权限的团队。
           </p>
           <label
             v-else
             class="detail__collect-field"
           >
-            选择私有空间
+            选择目标空间（保留公共原图）
             <select
               v-model="collectSpaceId"
               :disabled="actionPending === 'collect'"
@@ -513,7 +512,7 @@ watch(
                 :key="space.id"
                 :value="space.id"
               >
-                {{ space.spaceName }}
+                {{ space.spaceType === 1 ? '团队' : '个人' }} · {{ space.spaceName }}
               </option>
             </select>
           </label>
@@ -561,8 +560,13 @@ watch(
           role="status"
           data-test="transfer-status"
         >
-          流转状态：{{ transferStatusText(transferReviewStatus ?? 0) }} ·
-          {{ transferExecutionText(transferExecutionStatus ?? 0) }} ·
+          <template v-if="transferReviewStatus === null">
+            流转状态暂不可用
+          </template>
+          <template v-else>
+            流转状态：{{ transferStatusText(transferReviewStatus) }} ·
+            {{ transferExecutionText(transferExecutionStatus ?? 0) }}
+          </template> ·
           记录 ID：{{ transferRecordId }}
         </p>
 

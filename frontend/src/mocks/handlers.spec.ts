@@ -755,7 +755,7 @@ describe('mock picture transfer api', () => {
 
   beforeEach(() => {
     baseTransfers = mockTransfers.map((transfer) => ({ ...transfer }))
-    basePictures = [...mockPictures]
+    basePictures = mockPictures.map(item => ({ ...item }))
     baseSpaces = mockSpaces.map((space) => ({ ...space }))
   })
 
@@ -784,6 +784,22 @@ describe('mock picture transfer api', () => {
     })
     return res.json()
   }
+
+  it('allows demo to copy public pictures and move personal ones into the editor team only', async () => {
+    await post('/api/user/login', { userAccount: 'demo', userPassword: '12345678' })
+    const copy = await post('/api/curation/collect/p02?spaceId=s02', {})
+    expect(copy.code).toBe(0)
+    expect(mockPictures.find(item => item.id === 'p02')?.spaceId).toBeUndefined()
+    expect(mockPictures[0]).toMatchObject({ userId: 'u01', spaceId: 's02' })
+    expect((await post('/api/curation/collect/p02?spaceId=s03', {})).code).not.toBe(0)
+    const denied = await post('/api/picture/transfer/add', { pictureId: 'p33', targetSpaceId: 's03' })
+    expect(denied.code).not.toBe(0)
+    const move = await post('/api/picture/transfer/add', { pictureId: 'p33', targetSpaceId: 's02' })
+    expect(move.code).toBe(0)
+    expect(mockPictures.find(item => item.id === 'p33')?.spaceId).toBe('s02')
+    expect(mockTransfers.find(item => item.id === move.data)).toMatchObject({ reviewStatus: 1, status: 1 })
+    expect(mockSpaces.find(item => item.id === 's01')?.totalCount).toBe(0)
+  })
 
   it('returns only pending records from the review queue', async () => {
     await loginAdmin()
