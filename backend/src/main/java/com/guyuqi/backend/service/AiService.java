@@ -19,4 +19,7 @@ public interface AiService {
 
     /** 优先从已上传的本地文件生成模型输入，无法分析时尝试存储后的图片地址。 */
     Map<String, String> analyzeImage(File image, String fallbackUrl);
+
+    /** 返回可用于跨风格搜索的主体通用名，无法识别时返回空串。 */
+    String identifySubject(File image, String fallbackUrl);
 }
