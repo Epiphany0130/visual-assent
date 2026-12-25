@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { pictureApi } from '@/api/pictures'
-import type { PictureEditRequest, PictureQueryRequest, PictureVO } from '@/api/types'
+import type { PictureEditRequest, PictureQueryRequest, PictureTransferVO, PictureVO } from '@/api/types'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
@@ -166,6 +166,12 @@ function askEdit(picture: PictureVO): void {
 }
 
 /** 保存成功后直接合并到当前列表，避免整页刷新导致翻页/筛选丢失。 */
+function handleAssetSaved(): void {
+  editTarget.value = null
+  void load(1)
+  void loadFacets()
+}
+
 function handleEditSaved(payload: PictureEditRequest): void {
   const target = editTarget.value
   if (target) {
@@ -184,11 +190,15 @@ function askTransfer(picture: PictureVO): void {
   transferTarget.value = picture
 }
 
-/** 成功后保留弹窗展示待审状态；本地记录便于详情页继续回显。 */
-function handleTransferSubmitted(transferId: string): void {
+function handleTransferSubmitted(transferId: string, record?: PictureTransferVO): void {
   const target = transferTarget.value
   if (!target) return
   saveTransferRecord(target.id, transferId)
+  if (!record || record.status === 1) {
+    emit('changed')
+    const lastOnPage = record?.status === 1 && pictures.value.length === 1 && current.value > 1
+    void load(lastOnPage ? current.value - 1 : current.value)
+  }
 }
 
 async function confirmDelete(): Promise<void> {
@@ -384,6 +394,9 @@ onBeforeUnmount(() => {
       v-if="editTarget"
       :open="Boolean(editTarget)"
       :picture="editTarget"
+      :space-id="spaceId"
+      :allow-ai="hasPermission(permissions, 'picture:upload')"
+      @asset-saved="handleAssetSaved"
       @close="editTarget = null"
       @saved="handleEditSaved"
     />

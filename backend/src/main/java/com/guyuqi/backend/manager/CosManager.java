@@ -11,6 +11,7 @@ import cn.hutool.json.XML;
 import com.guyuqi.backend.config.CosClientConfig;
 import com.guyuqi.backend.exception.BusinessException;
 import com.guyuqi.backend.exception.ErrorCode;
+import com.guyuqi.backend.utils.SafeImageDownloadUtils;
 import com.qcloud.cos.COSClient;
 import com.qcloud.cos.exception.CosClientException;
 import com.qcloud.cos.exception.CosServiceException;
@@ -31,6 +32,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.File;
+import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -74,6 +76,21 @@ public class CosManager {
     public COSObject getObject(String key) {
         GetObjectRequest getObjectRequest = new GetObjectRequest(cosClientConfig.getBucket(), key);
         return cosClient.getObject(getObjectRequest);
+    }
+
+    /**
+     * 从配置的桶读取本站图片，外部图片继续使用受限 URL 下载。
+     */
+    public void downloadPicture(String imageUrl, File destination) throws IOException {
+        String prefix = StrUtil.removeSuffix(cosClientConfig.getHost(), "/") + "/";
+        if (!imageUrl.startsWith(prefix)) {
+            SafeImageDownloadUtils.download(imageUrl, destination);
+            return;
+        }
+        String key = imageUrl.substring(prefix.length());
+        try (COSObject object = getObject(key)) {
+            SafeImageDownloadUtils.copyImage(object.getObjectContent(), destination);
+        }
     }
 
     /**
@@ -439,20 +456,17 @@ public class CosManager {
      * @return 匹配图片的 COS URI 列表，按接口返回顺序排列
      */
     static List<String> parseHybridSearchUris(String body) {
-        if (StrUtil.isBlank(body)) {
-            return new ArrayList<>();
-        }
-        JSONObject root = parseResponseRoot(body);
+        JSONObject root = StrUtil.isBlank(body) ? null : parseResponseRoot(body);
         if (root == null) {
-            return new ArrayList<>();
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片检索服务返回了无效结果");
         }
         // XML 响应会多包一层 Response；JSON 响应没有这一层。
         JSONObject container = root.getJSONObject("Response") != null
                 ? root.getJSONObject("Response")
                 : root;
         Object imageResultObj = container.get("ImageResult");
-        if (imageResultObj == null) {
-            return new ArrayList<>();
+        if (imageResultObj == null && StrUtil.isNotBlank(container.getStr("RequestId"))) {
+            return List.of();
         }
         JSONArray imageResult;
         if (imageResultObj instanceof JSONArray array) {
@@ -461,7 +475,7 @@ public class CosManager {
             imageResult = new JSONArray();
             imageResult.add(object);
         } else {
-            return new ArrayList<>();
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片检索服务返回了无效结果");
         }
 
         List<String> resultUris = new ArrayList<>();

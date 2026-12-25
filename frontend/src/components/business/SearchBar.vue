@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 
-const props = defineProps<{ modelValue: string }>()
-const emit = defineEmits<{ search: [text: string]; clear: [] }>()
+const props = defineProps<{ modelValue: string; aiEnabled?: boolean; aiActive?: boolean }>()
+const emit = defineEmits<{ search: [text: string]; aiSearch: [text: string]; clear: [] }>()
 
 const draft = ref(props.modelValue)
 
@@ -40,14 +40,28 @@ function clear(): void {
       type="search"
       placeholder="搜索名称、简介、标签…"
       autocomplete="off"
+      :maxlength="aiEnabled ? 500 : undefined"
       @keyup.enter="submit"
     >
     <button
       type="button"
       class="search-bar__submit"
+      :aria-pressed="aiEnabled ? !aiActive : undefined"
       @click="submit"
     >
       搜索
+    </button>
+    <button
+      v-if="aiEnabled"
+      type="button"
+      class="search-bar__submit search-bar__ai"
+      data-test="ai-search"
+      :aria-pressed="!!aiActive"
+      :disabled="!draft.trim()"
+      title="用 AI 理解自然语言找图"
+      @click="emit('aiSearch', draft.trim())"
+    >
+      AI 搜索
     </button>
     <button
       v-if="draft"
@@ -123,10 +137,31 @@ function clear(): void {
   border-color: var(--bone);
 }
 
+.search-bar__submit[aria-pressed='false'],
 .search-bar__clear {
+  white-space: nowrap;
   color: var(--haze);
   background: transparent;
   border-color: var(--ash);
+}
+
+.search-bar__ai[aria-pressed='true'] {
+  color: var(--night);
+  background: var(--volt);
+}
+
+.search-bar__ai:disabled {
+  opacity: 0.5;
+}
+
+@media (max-width: 540px) {
+  .search-bar:has(.search-bar__ai) {
+    flex-wrap: wrap;
+  }
+  .search-bar:has(.search-bar__ai) .search-bar__input {
+    flex: 1 0 100%;
+    box-sizing: border-box;
+  }
 }
 
 .search-bar__clear:hover {

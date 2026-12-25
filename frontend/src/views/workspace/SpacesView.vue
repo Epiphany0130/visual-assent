@@ -163,6 +163,7 @@ onMounted(() => {
         <p class="spaces__lead">
           管理你创建的空间，或进入团队邀请你加入的协作空间。
         </p>
+        <RouterLink :to="{ name: 'curation-boards' }">我的看板</RouterLink>
       </div>
       <button
         type="button"

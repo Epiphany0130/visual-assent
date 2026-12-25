@@ -30,9 +30,11 @@ import com.guyuqi.backend.model.vo.picture.PictureTagCategory;
 import com.guyuqi.backend.model.vo.picture.PictureVO;
 import com.guyuqi.backend.model.dto.log.LogAddRequest;
 import com.guyuqi.backend.service.LogService;
+import com.guyuqi.backend.service.ImageSearchService;
 import com.guyuqi.backend.service.PictureService;
 import com.guyuqi.backend.service.SpaceService;
 import com.guyuqi.backend.service.UserService;
+import com.guyuqi.backend.service.CreditService;
 import com.guyuqi.backend.utils.SafeImageDownloadUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -65,10 +67,16 @@ public class PictureController {
     private UserService userService;
 
     @Resource
+    private CreditService credits;
+
+    @Resource
     private PictureService pictureService;
 
     @Resource
     private CosManager cosManager;
+
+    @Resource
+    private ImageSearchService imageSearchService;
 
     @Resource
     private StringRedisTemplate stringRedisTemplate;
@@ -514,12 +522,16 @@ public class PictureController {
         String ext = resolveUploadExtension(file);
         String tempKey = "_search_temp/" + System.currentTimeMillis() + "_"
                 + RandomUtil.randomString(16) + "." + ext;
+        String reservation = credits.reserve(loginUser.getId(), CreditService.Action.IMAGE_SEARCH);
+        boolean success = false;
         File tempFile = null;
         try {
             tempFile = File.createTempFile("search_", "." + ext);
             file.transferTo(tempFile);
             String tempUrl = cosManager.uploadTempSearchImage(tempKey, tempFile);
-            return ResultUtils.success(doSearchByImage(loginUser, tempUrl, limit, threshold, request));
+            List<PictureVO> matches = doSearchByImage(loginUser, tempFile, tempUrl, limit, threshold, request);
+            success = true;
+            return ResultUtils.success(matches);
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
@@ -530,6 +542,7 @@ public class PictureController {
                 tempFile.delete();
             }
             cleanupTempSearchObject(tempKey);
+            credits.finish(reservation, success);
         }
     }
 
@@ -547,12 +560,16 @@ public class PictureController {
         String ext = resolveUrlExtension(imageUrl);
         String tempKey = "_search_temp/" + System.currentTimeMillis() + "_"
                 + RandomUtil.randomString(16) + "." + ext;
+        String reservation = credits.reserve(loginUser.getId(), CreditService.Action.IMAGE_SEARCH);
+        boolean success = false;
         File tempFile = null;
         try {
             tempFile = File.createTempFile("search_", "." + ext);
             SafeImageDownloadUtils.download(imageUrl, tempFile, MAX_SEARCH_IMAGE_BYTES);
             String tempUrl = cosManager.uploadTempSearchImage(tempKey, tempFile);
-            return ResultUtils.success(doSearchByImage(loginUser, tempUrl, limit, threshold, request));
+            List<PictureVO> matches = doSearchByImage(loginUser, tempFile, tempUrl, limit, threshold, request);
+            success = true;
+            return ResultUtils.success(matches);
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
@@ -563,6 +580,7 @@ public class PictureController {
                 tempFile.delete();
             }
             cleanupTempSearchObject(tempKey);
+            credits.finish(reservation, success);
         }
     }
 
@@ -598,26 +616,20 @@ public class PictureController {
      */
     @PostMapping("/backfill/color")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Integer> backfillDominantColors(@RequestParam(defaultValue = "10") int limit) {
-        return ResultUtils.success(pictureService.backfillDominantColors(limit));
+    public BaseResponse<Integer> backfillDominantColors(@RequestParam(defaultValue = "10") int limit,
+                                                       HttpServletRequest request) {
+        return ResultUtils.success(pictureService.backfillDominantColors(limit, userService.getLoginUser(request).getId()));
     }
 
     /**
      * 执行以图搜图并把 COS 结果映射成公共图库图片。
      */
-    private List<PictureVO> doSearchByImage(User loginUser, String tempUrl, int limit,
+    private List<PictureVO> doSearchByImage(User loginUser, File tempFile, String tempUrl, int limit,
                                             int threshold, HttpServletRequest request) {
         int safeLimit = clamp(limit, 1, 50);
         int safeThreshold = clamp(threshold, 1, 100);
-        // 多取一些结果：数据库侧还要过滤私有空间、未审核图片和缩略图/原图副本。
-        int fetchLimit = Math.min(100, Math.max(safeLimit * 5, safeLimit + 10));
-        List<String> cosUris = cosManager.searchByImage(tempUrl, fetchLimit, safeThreshold);
-        List<PictureVO> result = new java.util.ArrayList<>();
-        if (!cosUris.isEmpty()) {
-            for (Picture matchPicture : pictureService.listPublicPicturesByCosUris(cosUris, safeLimit)) {
-                result.add(pictureService.getPictureVO(matchPicture, request));
-            }
-        }
+        List<PictureVO> result = imageSearchService.search(tempFile, tempUrl, safeLimit, safeThreshold)
+                .stream().map(picture -> pictureService.getPictureVO(picture, request)).toList();
         LogAddRequest logAddRequest = new LogAddRequest();
         logAddRequest.setUserId(loginUser.getId());
         logAddRequest.setUserName(loginUser.getUserName());

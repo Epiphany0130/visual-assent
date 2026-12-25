@@ -41,7 +41,7 @@ export const authHandlers = [
       id: `u${String(mockUsers.length + 1).padStart(2, '0')}`,
       userAccount: account,
       userPassword: password,
-      userName: '无名',
+      userName: account,
       userRole: 'user',
       createTime: now,
       editTime: now,
@@ -55,6 +55,20 @@ export const authHandlers = [
     const session = getMockSession()
     if (!session) return fail(40100, '未登录')
     return ok(session)
+  }),
+
+  http.post('*/api/user/me/display-name', async ({ request }) => {
+    const session = getMockSession()
+    const user = mockUsers.find((item) => item.id === session?.id)
+    if (!user || user.userRole === 'ban') return fail(40100, '未登录')
+    const body = (await request.json()) as { userName?: unknown } | null
+    if (typeof body?.userName !== 'string') return fail(40000, '参数错误')
+    const name = body.userName.trim()
+    if (name.length > 64) return fail(40000, '昵称不能超过 64 个字符')
+    user.userName = !name || name === '无名' ? user.userAccount : name
+    const updated = toLoginUserVO(user)
+    setMockSession(updated)
+    return ok(updated)
   }),
 
   http.post('*/api/user/logout', () => {

@@ -187,5 +187,5 @@ public interface PictureService extends IService<Picture> {
      * @param limit 单次处理数量上限
      * @return 成功补全的数量
      */
-    int backfillDominantColors(int limit);
+    int backfillDominantColors(int limit, long operatorId);
 }

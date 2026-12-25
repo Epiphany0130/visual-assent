@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { curationApi } from '@/api/curation'
 import { ApiError } from '@/api/client'
 import { logApi } from '@/api/logs'
 import { pictureApi } from '@/api/pictures'
 import { spaceApi } from '@/api/spaces'
 import { transferApi } from '@/api/transfers'
-import type { LogAddRequest, PictureVO } from '@/api/types'
+import type { LogAddRequest, PictureTransferVO, PictureVO, SpaceVO } from '@/api/types'
 import AppCover from '@/components/base/AppCover.vue'
 import AppEmpty from '@/components/base/AppEmpty.vue'
 import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import PictureMeta from '@/components/business/PictureMeta.vue'
 import TransferDialog from '@/components/business/TransferDialog.vue'
+import { useUserStore } from '@/stores/user'
 import { downloadPicture, sharePicture } from '@/utils/download'
+import { listPictureTargets } from '@/utils/pictureTargets'
 import {
   clearTransferRecord,
   readTransferRecord,
@@ -22,9 +25,11 @@ import {
   transferStatusText
 } from '@/utils/transferStatus'
 
-type ActionKind = 'download' | 'share'
+type ActionKind = 'download' | 'share' | 'collect'
 
 const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
 
 const picture = ref<PictureVO | null>(null)
 const loading = ref(true)
@@ -33,6 +38,11 @@ const notFound = ref(false)
 const actionPending = ref<ActionKind | null>(null)
 const actionMessage = ref('')
 const imageKey = ref(0)
+const collectOpen = ref(false)
+const collectLoading = ref(false)
+const collectLoadError = ref('')
+const collectSpaces = ref<SpaceVO[]>([])
+const collectSpaceId = ref('')
 const transferOpen = ref(false)
 const transferRecordId = ref<string | null>(null)
 const transferReviewStatus = ref<number | null>(null)
@@ -64,6 +74,53 @@ const canCollaborate = computed(() => {
   if (!picture.value.spaceId) return true
   return spaceType.value === 1
 })
+
+async function openCollect() {
+  const userId = userStore.user?.id
+  if (!userId) {
+    await router.push({ name: 'login', query: { redirect: route.fullPath } })
+    return
+  }
+  const current = requestId
+  collectOpen.value = true
+  collectLoading.value = true
+  collectLoadError.value = ''
+  collectSpaces.value = []
+  collectSpaceId.value = ''
+  actionMessage.value = ''
+  try {
+    const spaces = await listPictureTargets(userId)
+    if (current !== requestId || !collectOpen.value) return
+    collectSpaces.value = spaces
+  } catch (cause) {
+    if (current === requestId && collectOpen.value) {
+      collectLoadError.value = cause instanceof Error ? cause.message : '空间加载失败，请重试'
+    }
+  } finally {
+    if (current === requestId) collectLoading.value = false
+  }
+}
+
+async function collectPicture() {
+  const detail = picture.value
+  const space = collectSpaces.value.find(({ id }) => id === collectSpaceId.value)
+  if (!detail || detail.spaceId || !space || actionPending.value) return
+  const current = requestId
+  actionPending.value = 'collect'
+  actionMessage.value = ''
+  try {
+    await curationApi.collect(detail.id, space.id)
+    if (current !== requestId) return
+    collectOpen.value = false
+    actionMessage.value = `已添加到「${space.spaceName}」`
+  } catch (cause) {
+    if (current === requestId) {
+      actionMessage.value = cause instanceof Error ? cause.message : '添加失败，请重试'
+    }
+  } finally {
+    if (current === requestId) actionPending.value = null
+  }
+}
 
 const downloadName = computed(() => {
   const detail = picture.value
@@ -114,7 +171,7 @@ async function loadSpaceType(spaceId: string, current: number): Promise<void> {
   }
 }
 
-async function load(): Promise<void> {
+async function load(transfer?: PictureTransferVO): Promise<void> {
   const current = ++requestId
   const rawId = route.params.id
   const id = Array.isArray(rawId) ? (rawId[0] ?? '') : (rawId ?? '')
@@ -124,6 +181,9 @@ async function load(): Promise<void> {
   notFound.value = false
   actionMessage.value = ''
   transferOpen.value = false
+  collectOpen.value = false
+  collectLoading.value = false
+  if (actionPending.value === 'collect') actionPending.value = null
   resetTransferStatus()
   spaceType.value = undefined
   picture.value = null
@@ -133,7 +193,8 @@ async function load(): Promise<void> {
     if (current !== requestId) return
     picture.value = detail
     if (detail.spaceId) loadSpaceType(detail.spaceId, current)
-    await loadTransferStatus(detail.id, current)
+    if (transfer?.pictureId === detail.id) showTransferStatus(transfer)
+    else await loadTransferStatus(detail.id, current)
   } catch (cause) {
     if (current !== requestId) return
     if (cause instanceof ApiError && (cause.code === 40400 || cause.status === 404)) {
@@ -157,19 +218,21 @@ function resetTransferStatus(): void {
   transferExecutionStatus.value = null
 }
 
+function showTransferStatus(record: PictureTransferVO): void {
+  transferRecordId.value = record.id
+  transferReviewStatus.value = record.reviewStatus
+  transferExecutionStatus.value = record.status
+}
+
 /** 本地记录只存 ID；挂载时回查最新审核状态，记录已被清理时同步清除。 */
 async function loadTransferStatus(pictureId: string, current: number): Promise<void> {
   const storedId = readTransferRecord(pictureId)
   if (!storedId) return
   transferRecordId.value = storedId
-  transferReviewStatus.value = 0
-  transferExecutionStatus.value = 0
   try {
     const record = await transferApi.getVO(storedId)
     if (current !== requestId) return
-    transferRecordId.value = record.id
-    transferReviewStatus.value = record.reviewStatus
-    transferExecutionStatus.value = record.status
+    showTransferStatus(record)
   } catch (cause) {
     if (current !== requestId) return
     if (cause instanceof ApiError && (cause.code === 40400 || cause.status === 404)) {
@@ -179,14 +242,14 @@ async function loadTransferStatus(pictureId: string, current: number): Promise<v
   }
 }
 
-function handleTransferSubmitted(transferId: string): void {
+function handleTransferSubmitted(transferId: string, record?: PictureTransferVO): void {
   const detail = picture.value
   if (!detail) return
   saveTransferRecord(detail.id, transferId)
-  transferRecordId.value = transferId
-  transferReviewStatus.value = 0
-  transferExecutionStatus.value = 0
   transferOpen.value = false
+  // 已移动时重新读取所属空间和用户在该空间的权限。
+  if (!record || record.status === 1) void load(record)
+  else showTransferStatus(record)
 }
 
 function retryImage(): void {
@@ -365,6 +428,18 @@ watch(
             {{ actionPending === 'download' ? '准备下载…' : '下载原图' }}
           </button>
           <button
+            v-if="!picture.spaceId"
+            type="button"
+            class="detail__action"
+            data-test="action-collect"
+            aria-controls="collect-space-form"
+            :aria-expanded="collectOpen"
+            :disabled="actionPending !== null || collectOpen || collectLoading"
+            @click="openCollect"
+          >
+            加入空间
+          </button>
+          <button
             type="button"
             class="detail__action"
             data-test="action-share"
@@ -394,6 +469,82 @@ watch(
           </RouterLink>
         </div>
 
+        <form
+          v-if="collectOpen"
+          id="collect-space-form"
+          class="detail__collect"
+          @submit.prevent="collectPicture"
+        >
+          <p
+            v-if="collectLoading"
+            role="status"
+          >
+            正在加载可用空间…
+          </p>
+          <p
+            v-else-if="collectLoadError"
+            role="alert"
+          >
+            {{ collectLoadError }}
+          </p>
+          <p
+            v-else-if="!collectSpaces.length"
+            role="status"
+          >
+            请先创建个人空间，或加入有上传权限的团队。
+          </p>
+          <label
+            v-else
+            class="detail__collect-field"
+          >
+            选择目标空间（保留公共原图）
+            <select
+              v-model="collectSpaceId"
+              :disabled="actionPending === 'collect'"
+              required
+            >
+              <option
+                value=""
+                disabled
+              >请选择</option>
+              <option
+                v-for="space in collectSpaces"
+                :key="space.id"
+                :value="space.id"
+              >
+                {{ space.spaceType === 1 ? '团队' : '个人' }} · {{ space.spaceName }}
+              </option>
+            </select>
+          </label>
+          <div class="detail__actions">
+            <button
+              v-if="collectLoadError"
+              class="detail__action"
+              type="button"
+              @click="openCollect"
+            >
+              重试
+            </button>
+            <button
+              v-if="collectSpaces.length"
+              class="detail__action detail__action--primary"
+              data-test="collect-submit"
+              type="submit"
+              :disabled="!collectSpaceId || actionPending !== null"
+            >
+              {{ actionPending === 'collect' ? '正在添加…' : '确认添加' }}
+            </button>
+            <button
+              class="detail__action"
+              type="button"
+              :disabled="actionPending === 'collect'"
+              @click="collectOpen = false"
+            >
+              取消
+            </button>
+          </div>
+        </form>
+
         <p
           v-if="actionMessage"
           class="detail__status"
@@ -409,8 +560,13 @@ watch(
           role="status"
           data-test="transfer-status"
         >
-          流转状态：{{ transferStatusText(transferReviewStatus ?? 0) }} ·
-          {{ transferExecutionText(transferExecutionStatus ?? 0) }} ·
+          <template v-if="transferReviewStatus === null">
+            流转状态暂不可用
+          </template>
+          <template v-else>
+            流转状态：{{ transferStatusText(transferReviewStatus) }} ·
+            {{ transferExecutionText(transferExecutionStatus ?? 0) }}
+          </template> ·
           记录 ID：{{ transferRecordId }}
         </p>
 
@@ -583,6 +739,26 @@ watch(
 .detail__action:disabled {
   cursor: wait;
   opacity: 0.6;
+}
+
+.detail__collect {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--ash);
+}
+
+.detail__collect-field {
+  display: grid;
+  gap: 8px;
+
+  select {
+    min-width: 0;
+    padding: 10px;
+    background: var(--night);
+    color: var(--bone);
+    border: 1px solid var(--ash);
+  }
 }
 
 .detail__status {

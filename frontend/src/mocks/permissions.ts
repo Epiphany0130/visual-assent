@@ -29,7 +29,7 @@ const EDITOR_PERMISSIONS: PicturePermissionKey[] = [
  * 计算单张图片对当前会话可见的权限：
  * - 未登录只能查看；
  * - 管理员拥有全部权限；
- * - 上传者拥有 view/edit/delete/transfer；
+ * - 公共图库上传者可自行管理图片，转入空间后按空间角色重新计算权限；
  * - 空间 editor 拥有 view/edit/delete，空间 admin 额外拥有 transfer；
  * - 其他访问者只有 view。
  */
@@ -40,10 +40,9 @@ export function resolvePicturePermissions(
 ): string[] {
   if (!session) return ['picture:view']
   if (session.userRole === 'admin') return [...PICTURE_PERMISSION_KEYS]
-  if (picture.userId && picture.userId === session.id) return [...OWNER_PERMISSIONS]
 
   const spaceId = space?.id ?? picture.spaceId
-  if (!spaceId) return ['picture:view']
+  if (!spaceId) return picture.userId === session.id ? [...OWNER_PERMISSIONS] : ['picture:view']
 
   // 空间所有者等同空间 admin；成员权限之后按成员记录判断。
   const isSpaceOwner = space?.userId === session.id
@@ -55,4 +54,13 @@ export function resolvePicturePermissions(
   if (role === 'admin') return [...OWNER_PERMISSIONS]
   if (role === 'editor') return [...EDITOR_PERMISSIONS]
   return ['picture:view']
+}
+
+export function canUploadToTeam(space: SpaceVO, user: LoginUserVO): boolean {
+  if (space.spaceType !== 1) return false
+  if (user.userRole === 'admin') return true
+  return mockSpaceMembers.some((member) =>
+    member.spaceId === space.id && member.userId === user.id
+    && (member.spaceRole === 'editor' || member.spaceRole === 'admin')
+  )
 }

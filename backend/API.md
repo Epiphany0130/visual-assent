@@ -233,7 +233,7 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| file | File | ✅* | 图片文件（与 fileUrl 二选一），Spring 限制 10 MB |
+| file | File | ✅* | 图片文件（与 fileUrl 二选一），本地文件上限 20 MiB |
 | id | Long | | 图片 id（传则覆盖更新） |
 | fileUrl | String | ✅* | 图片 URL（与 file 二选一） |
 | picName | String | | 图片名称 |
@@ -479,9 +479,9 @@
 |------|------|--------|------|
 | file | File | ✅ | 搜索用的图片，仅支持 JPG/PNG/WebP/GIF，≤10MB |
 | limit | int | 10 | 返回数量上限，1~50 |
-| threshold | int | 80 | 最低相似度分数，1~100 |
+| threshold | int | 80 | 视觉相似度阈值，1~100。≤80 时还会按主体补充已审核的公共图片 |
 
-**说明：** 服务端会多取一部分 COS 结果，再过滤私有空间、未审核图片、缩略图/原图副本和临时搜图文件，最后按相关度返回。
+**说明：** 服务端会多取一部分 COS 结果，再过滤私有空间、未审核图片、缩略图/原图副本和临时搜图文件，默认保留视觉首条，再用视觉模型识别的主体匹配图片名、标签、简介和 AI 分析，按图片 ID 去重后截取。模型不可用时保留视觉结果。
 
 ---
 
@@ -494,7 +494,7 @@
 |------|------|------|--------|------|
 | imageUrl | String | ✅ | | 图片 URL |
 | limit | int | | 10 | 返回数量上限，1~50 |
-| threshold | int | | 80 | 最低相似度分数，1~100 |
+| threshold | int | | 80 | 视觉相似度阈值，1~100。≤80 时还会按主体补充已审核的公共图片 |
 
 ---
 
@@ -748,9 +748,15 @@
 
 ## 6. 图片流转模块
 
+### `POST /curation/collect/{id}?spaceId={spaceId}` 🔑
+
+把已过审的公共图片复制到自己的个人空间或有 `picture:upload` 权限的团队空间。接口沿用上传流程校验权限和额度，保留公共原图，成功时返回目标空间 ID。此操作不创建流转申请。
+
 ### `POST /picture/transfer/add` 🏠
 
-发起图片流转（将图片从一个空间移动到另一个空间）。需要 `picture:transfer` 权限。
+发起图片移动需要源空间的 `picture:transfer` 权限，移入空间还需要目标空间的 `picture:upload` 权限。
+
+将自己个人空间中本人上传的图片移入有上传权限的团队时，系统在同一事务中完成移动、更新两边用量并记录流转，返回的记录为已通过、已执行。其他流转（包括移入公共图库）仍需审核。流转不改变图片本身的内容审核状态。
 
 **请求体：**
 | 字段 | 类型 | 必填 | 说明 |
@@ -796,7 +802,7 @@
 | reason | String | 流转原因 |
 | reviewStatus | Integer | 0-待审核 1-通过 2-拒绝 |
 | reviewMessage | String | 审核信息 |
-| status | Integer | 0-失败 1-成功 |
+| status | Integer | 0-未执行 1-已执行 |
 | createTime | Date | 创建时间 |
 
 ---
@@ -865,9 +871,27 @@
 
 ---
 
-### `GET /ai/generate/task/{taskId}` 🔓
+### `POST /ai/generate/image/edit` 🔑
 
-查询生图任务状态。
+提交空间素材的整图编辑或扩图任务。调用者需具备原素材空间的编辑和上传权限。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| pictureId | Long | 原素材 ID |
+| mode | String | 整图指令使用 `edit`，扩图使用 `expand` |
+| prompt | String | 整图编辑必填，1 至 500 字 |
+| ratio | String | 扩图必填，支持 `1:1`、`4:3`、`3:4`、`16:9`、`9:16` |
+| direction | String | 扩图必填，支持九宫格锚点，由 `top/middle/bottom` 和 `left/center/right` 用下划线连接，例如 `top_left`。兼容旧方向 `left`、`right`、`up`、`down`、`center` |
+
+响应 `data` 为任务 ID。成功后使用任务状态接口获取预览，另存时传入原素材空间的 `spaceId`。默认使用阿里云百炼。整图编辑调用 `qwen-image-2.0-pro`，扩图调用北京地域的 `wanx2.1-imageedit`，按原图尺寸计算各边扩展比例。后端通过 `DASHSCOPE_API_KEY` 读取密钥，可通过 `DASHSCOPE_IMAGE_BASE_URL` 设置北京业务空间的 API 根路径（以 `/api/v1` 结尾）。单边扩展超过模型限制时，可选择更接近原图的比例或分步扩展。
+
+设置 `AI_IMAGE_EDIT_PROVIDER=tencent` 可切回 TokenHub 的 `minimax-image-h3`。
+
+---
+
+### `GET /ai/generate/task/{taskId}` 🔑
+
+查询本人创建的生图或编辑任务。
 
 **路径参数：**
 | 参数 | 类型 | 说明 |

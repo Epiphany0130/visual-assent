@@ -211,7 +211,7 @@ describe('AiGenerateView generation', () => {
     await view.get('[data-test="save-result"]').trigger('click')
     await flushPromises()
 
-    expect(aiApi.save).toHaveBeenCalledWith('t1', undefined)
+    expect(aiApi.save).toHaveBeenCalledWith('t1', undefined, undefined)
     expect(view.get('[data-test="result-saved"]').text()).toContain('已保存到公共图库')
     expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
 
@@ -233,10 +233,11 @@ describe('AiGenerateView generation', () => {
     await flushPromises()
 
     await view.get('[data-test="save-target"]').setValue('s01')
+    await view.get('[data-test="save-name"]').setValue('  天台海报  ')
     await view.get('[data-test="save-result"]').trigger('click')
     await flushPromises()
 
-    expect(aiApi.save).toHaveBeenCalledWith('t1', 's01')
+    expect(aiApi.save).toHaveBeenCalledWith('t1', 's01', '天台海报')
     expect(view.get('[data-test="result-saved"]').text()).toContain('已保存到「Demo 私人空间」')
     expect(view.get('[data-test="picture-link"]').attributes('href')).toBe('/p/p-ai-t1')
   })

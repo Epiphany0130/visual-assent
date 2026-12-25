@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1',
       port: 5173,
       proxy: {
-        '/api': { target: 'http://localhost:8123', changeOrigin: true, ws: true }
+        '/api': { target: env.LUMEN_API_PROXY_TARGET || 'http://localhost:8123', changeOrigin: true, ws: true }
       }
     }
   }

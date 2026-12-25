@@ -27,7 +27,7 @@ export interface UploadQueue<T = unknown> {
 }
 
 const DEFAULT_CONCURRENCY = 3
-const DEFAULT_LIMIT_BYTES = 10 * 1024 * 1024
+const DEFAULT_LIMIT_BYTES = 20 * 1024 * 1024
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 2) {

@@ -13,6 +13,7 @@ import { mockPictures } from '../data/pictures'
 import { mockSpaces } from '../data/spaces'
 import { mockTransfers } from '../data/transfers'
 import { mockUsers, toUserVO } from '../data/users'
+import { canUploadToTeam, resolvePicturePermissions } from '../permissions'
 import { getMockSession } from '../session'
 
 const MAX_PAGE_SIZE = 20
@@ -58,6 +59,16 @@ function recalcSpaceUsage(spaceId?: string): void {
   const pictures = mockPictures.filter((item) => item.spaceId === spaceId)
   space.totalCount = pictures.length
   space.totalSize = pictures.reduce((sum, item) => sum + (item.picSize ?? 0), 0)
+}
+
+function movePicture(picture: PictureVO, transfer: PictureTransferVO): void {
+  const sourceSpaceId = picture.spaceId
+  picture.spaceId = transfer.targetSpaceId
+  picture.editTime = new Date().toISOString()
+  picture.updateTime = picture.editTime
+  transfer.status = 1
+  recalcSpaceUsage(sourceSpaceId)
+  recalcSpaceUsage(transfer.targetSpaceId)
 }
 
 function filterTransfers(body: TransferQueryRequest): PictureTransferVO[] {
@@ -114,7 +125,7 @@ function nextTransferId(): string {
 }
 
 export const transferHandlers = [
-  /** 用户发起流转：记录进入待审队列，后台列表立即可见。 */
+  /** 本人的个人空间图片移入可写团队时，直接执行并保留记录。 */
   http.post('*/api/picture/transfer/add', async ({ request }) => {
     const session = getMockSession()
     if (!session) return fail(40100, '未登录')
@@ -127,13 +138,26 @@ export const transferHandlers = [
       body.targetSpaceId === undefined || body.targetSpaceId === ''
         ? undefined
         : String(body.targetSpaceId)
-    if (targetSpaceId && !mockSpaces.some((space) => space.id === targetSpaceId)) {
-      return fail(40400, '目标空间不存在')
+    const source = mockSpaces.find((space) => space.id === picture.spaceId)
+    const target = mockSpaces.find((space) => space.id === targetSpaceId)
+    if (!resolvePicturePermissions(picture, session, source).includes('picture:transfer')) {
+      return fail(40300, '没有源空间的权限')
     }
-    if (targetSpaceId && targetSpaceId === picture.spaceId) {
+    if (targetSpaceId && !target) return fail(40400, '目标空间不存在')
+    if (targetSpaceId === picture.spaceId) {
       return fail(40000, '目标空间不能与源空间相同')
     }
 
+    if (target) {
+      const canUpload = target.spaceType === 1
+        ? canUploadToTeam(target, session)
+        : target.userId === session.id || session.userRole === 'admin'
+      if (!canUpload) return fail(40300, '没有目标空间的上传权限')
+      const quota = targetQuotaError(picture, target)
+      if (quota) return quota
+    }
+    const directMove = source?.spaceType === 0 && source.userId === session.id
+      && picture.userId === session.id && target?.spaceType === 1
     const transfer: PictureTransferVO = {
       id: nextTransferId(),
       pictureId: picture.id,
@@ -145,6 +169,11 @@ export const transferHandlers = [
       reviewStatus: 0,
       status: 0,
       createTime: new Date().toISOString()
+    }
+    if (directMove) {
+      transfer.reviewStatus = 1
+      transfer.reviewMessage = '本人图片直接移入团队空间，无需审核'
+      movePicture(picture, transfer)
     }
     mockTransfers.push(transfer)
     return ok(transfer.id)
@@ -199,13 +228,7 @@ export const transferHandlers = [
         const quota = targetQuotaError(picture, targetSpace)
         if (quota) return quota
       }
-      const sourceSpaceId = picture.spaceId
-      picture.spaceId = transfer.targetSpaceId
-      picture.editTime = new Date().toISOString()
-      picture.updateTime = picture.editTime
-      transfer.status = 1
-      recalcSpaceUsage(sourceSpaceId)
-      recalcSpaceUsage(transfer.targetSpaceId)
+      movePicture(picture, transfer)
     }
 
     transfer.reviewStatus = body.reviewStatus

@@ -38,6 +38,12 @@ const immersive = computed(() => route.meta.immersive === true)
           图库
         </RouterLink>
         <RouterLink
+          class="public-header__link"
+          to="/curation"
+        >
+          策展台
+        </RouterLink>
+        <RouterLink
           v-if="store.isLoggedIn"
           class="public-header__link"
           to="/spaces"

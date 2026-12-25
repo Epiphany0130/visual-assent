@@ -50,6 +50,7 @@ const pollError = ref('')
 const spaces = ref<SpaceVO[]>([])
 const targetsLoading = ref(false)
 const selectedTargetId = ref('')
+const saveName = ref('')
 const saving = ref(false)
 const discardOpen = ref(false)
 const discarding = ref(false)
@@ -75,6 +76,9 @@ const submitDisabled = computed(() => submitting.value || isActive.value)
 const displayResult = computed(() =>
   submitting.value || isActive.value ? lastResult.value : taskStatus.value
 )
+watch(() => displayResult.value?.taskId, () => {
+  saveName.value = ''
+})
 const showingPreviousResult = computed(
   () => (submitting.value || isActive.value) && lastResult.value !== null
 )
@@ -156,7 +160,7 @@ async function saveResult(): Promise<void> {
       selectedTargetId.value === 'public'
         ? undefined
         : spaces.value.find((item) => item.id === selectedTargetId.value)
-    const picture = await aiApi.save(result.taskId, space?.id)
+    const picture = await aiApi.save(result.taskId, space?.id, saveName.value.trim() || undefined)
     const patch: Partial<AiTaskStatus> = {
       imageUrl: picture.url,
       pictureId: picture.id,
@@ -398,7 +402,7 @@ onBeforeUnmount(() => {
             :disabled="optimizing"
             @click="optimize"
           >
-            {{ optimizing ? '优化中…' : '优化描述' }}
+            {{ optimizing ? '优化中…' : '优化描述 · 1 分' }}
           </button>
           <p
             v-if="optimizeError"
@@ -472,10 +476,10 @@ onBeforeUnmount(() => {
           :disabled="submitDisabled"
           @click="submit()"
         >
-          {{ submitLabel }}
+          {{ submitLabel }}{{ submitting ? '' : ' · 10 分' }}
         </button>
         <p class="ai__hint">
-          生成完成后可自由选择保存位置。
+          生成完成后可选择保存位置。保存时自动分析需 1 分，余额不足时跳过分析。
         </p>
       </form>
 
@@ -582,6 +586,19 @@ onBeforeUnmount(() => {
                     {{ spaceTypeLabel(space) }} · {{ space.spaceName }}
                   </option>
                 </select>
+                <div class="ai__field">
+                  <label class="ai__label" for="ai-save-name">图片名称</label>
+                  <input
+                    id="ai-save-name"
+                    v-model="saveName"
+                    class="ai__select"
+                    data-test="save-name"
+                    type="text"
+                    maxlength="128"
+                    placeholder="留空使用默认名称"
+                    :disabled="saving || discarding"
+                  >
+                </div>
                 <p
                   v-if="targetsLoading"
                   class="ai__note"
@@ -638,7 +655,7 @@ onBeforeUnmount(() => {
                 :disabled="submitting || isActive"
                 @click="generateAgain"
               >
-                再次生成
+                再次生成 · 10 分
               </button>
             </div>
             <div
@@ -659,7 +676,7 @@ onBeforeUnmount(() => {
                 :disabled="submitting || isActive"
                 @click="generateAgain"
               >
-                再次生成
+                再次生成 · 10 分
               </button>
             </div>
             <div

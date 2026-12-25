@@ -34,6 +34,12 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           meta: { title: '图库' }
         },
         {
+          path: 'curation',
+          name: 'curation',
+          component: () => import('@/views/public/CurationView.vue'),
+          meta: { title: '策展台' }
+        },
+        {
           path: 'p/:id',
           name: 'picture',
           component: () => import('@/views/public/PictureDetailView.vue'),
@@ -71,10 +77,28 @@ export function createRoutes(isMock = import.meta.env.VITE_USE_MOCK === 'true'):
           meta: { requiresAuth: true, title: '我的空间' }
         },
         {
+          path: 'boards/:id?',
+          name: 'curation-boards',
+          component: () => import('@/views/public/CurationView.vue'),
+          meta: { requiresAuth: true, title: '我的看板' }
+        },
+        {
           path: ':id',
           name: 'space-detail',
           component: () => import('@/views/workspace/SpaceDetailView.vue'),
           meta: { requiresAuth: true, title: '空间详情' }
+        }
+      ]
+    },
+    {
+      path: '/credits',
+      component: () => import('@/layouts/WorkspaceLayout.vue'),
+      children: [
+        {
+          path: '',
+          name: 'credits',
+          component: () => import('@/views/workspace/CreditsView.vue'),
+          meta: { requiresAuth: true, title: '积分与充值' }
         }
       ]
     },

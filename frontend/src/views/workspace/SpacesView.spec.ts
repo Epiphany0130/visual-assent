@@ -26,6 +26,7 @@ async function testRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/spaces', name: 'spaces', component: { template: '<div />' } },
+      { path: '/spaces/boards', name: 'curation-boards', component: { template: '<div />' } },
       { path: '/spaces/:id', name: 'space-detail', component: { template: '<div />' } }
     ]
   })

@@ -184,7 +184,7 @@ onBeforeUnmount(releasePreview)
           @change="handleFile"
         >
         <p class="image-panel__note">
-          支持 {{ ACCEPTED_LABEL }}，单张不超过 5MB。
+          选择图片后开始搜索，每次 2 分。支持 {{ ACCEPTED_LABEL }}，单张不超过 5MB。
         </p>
       </div>
 

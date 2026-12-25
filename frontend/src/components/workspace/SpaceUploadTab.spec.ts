@@ -277,13 +277,13 @@ describe('SpaceUploadTab URL flow', () => {
 })
 
 describe('SpaceUploadTab upload errors', () => {
-  it('rejects a file over 10 MB and never calls the API', async () => {
+  it('rejects a file over 20 MB and never calls the API', async () => {
     const wrapper = mountTab()
-    const giant = makeFile('giant.png', 10 * 1024 * 1024 + 1)
+    const giant = makeFile('giant.png', 20 * 1024 * 1024 + 1)
 
     await selectFiles(wrapper, [giant])
 
-    expect(wrapper.text()).toContain('文件超过 10 MB')
+    expect(wrapper.text()).toContain('文件超过 20 MB')
     expect(pictureApi.upload).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="upload-item-name"]').exists()).toBe(false)
   })

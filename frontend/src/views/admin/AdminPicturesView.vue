@@ -13,6 +13,7 @@ import AppError from '@/components/base/AppError.vue'
 import AppSkeleton from '@/components/base/AppSkeleton.vue'
 import ConfirmDialog from '@/components/base/ConfirmDialog.vue'
 import AdminPager from '@/components/admin/AdminPager.vue'
+import SpaceUploadTab from '@/components/workspace/SpaceUploadTab.vue'
 
 const PAGE_SIZE = 10
 const MAX_BATCH_COUNT = 20
@@ -32,6 +33,7 @@ const current = ref(1)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const successMessage = ref('')
+const publicUploadOpen = ref(false)
 
 const idQuery = ref('')
 const nameQuery = ref('')
@@ -405,15 +407,34 @@ watch(
           浏览全站图片，维护名称、分类与标签，审核待处理内容并按关键词批量抓取素材。
         </p>
       </div>
-      <button
-        type="button"
-        class="admin-btn admin-btn--primary"
-        data-test="open-batch-fetch"
-        @click="openBatchFetch"
-      >
-        批量抓取
-      </button>
+      <div class="picture-head-actions">
+        <button
+          type="button"
+          class="admin-btn admin-btn--primary"
+          data-test="open-public-upload"
+          aria-controls="public-picture-upload"
+          :aria-expanded="publicUploadOpen"
+          @click="publicUploadOpen = !publicUploadOpen"
+        >
+          上传到公共图库
+        </button>
+        <button
+          type="button"
+          class="admin-btn"
+          data-test="open-batch-fetch"
+          @click="openBatchFetch"
+        >
+          批量抓取
+        </button>
+      </div>
     </header>
+
+    <div
+      v-show="publicUploadOpen"
+      id="public-picture-upload"
+    >
+      <SpaceUploadTab @uploaded="load" />
+    </div>
 
     <form
       class="admin-filter picture-filter"
@@ -1224,6 +1245,13 @@ watch(
 </template>
 
 <style scoped lang="scss">
+.picture-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+
 .picture-filter__actions {
   display: flex;
   gap: 8px;

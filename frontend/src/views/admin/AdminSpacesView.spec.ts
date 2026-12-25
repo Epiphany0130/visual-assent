@@ -1,4 +1,4 @@
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminSpacesView from './AdminSpacesView.vue'
 import { spaceApi } from '@/api/spaces'
@@ -51,7 +51,7 @@ const privateSpace: SpaceVO = {
 let currentSpaces: SpaceVO[]
 
 async function mountView() {
-  const wrapper = mount(AdminSpacesView)
+  const wrapper = mount(AdminSpacesView, { global: { stubs: { RouterLink: RouterLinkStub } } })
   await flushPromises()
   return wrapper
 }
@@ -76,6 +76,19 @@ beforeEach(() => {
 })
 
 describe('AdminSpacesView', () => {
+  it('links directly to team and private spaces', async () => {
+    const wrapper = await mountView()
+
+    for (const space of [teamSpace, privateSpace]) {
+      const row = wrapper.get(`[data-test="space-row-${space.id}"]`)
+      expect(row.getComponent(RouterLinkStub).props('to')).toEqual({
+        name: 'space-detail',
+        params: { id: space.id },
+        query: { from: 'admin-spaces' }
+      })
+    }
+  })
+
   it('loads spaces and filters by id, owner, level and type', async () => {
     const wrapper = await mountView()
 

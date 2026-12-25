@@ -143,11 +143,11 @@ export interface PictureQueryRequest extends PageQuery {
   spaceId?: string
 }
 
-/** URL 上传请求：`spaceId` 为字符串长整型 ID。 */
+/** URL 上传请求，省略空间 ID 时上传到公共图库。 */
 export interface PictureUploadUrlRequest {
   fileUrl: string
   picName?: string
-  spaceId: string
+  spaceId?: string
 }
 
 /** 管理员修改图片基础信息。 */
@@ -170,7 +170,7 @@ export interface PictureEditRequest {
 
 /** 本地文件上传字段；文件本身走 multipart `file`。 */
 export interface PictureUploadFileRequest {
-  spaceId: string
+  spaceId?: string
   picName?: string
 }
 

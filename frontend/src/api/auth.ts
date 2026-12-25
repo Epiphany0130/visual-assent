@@ -19,6 +19,10 @@ export const authApi = {
     })
   },
 
+  updateDisplayName(userName: string): Promise<LoginUserVO> {
+    return request<LoginUserVO>({ url: '/user/me/display-name', method: 'post', data: { userName } })
+  },
+
   logout(): Promise<boolean> {
     return request<boolean>({ url: '/user/logout', method: 'post' })
   }

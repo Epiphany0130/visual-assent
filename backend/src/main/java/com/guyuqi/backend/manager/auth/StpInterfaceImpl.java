@@ -80,7 +80,7 @@ public class StpInterfaceImpl implements StpInterface {
         }
         Long userId = loginUser.getId();
         // 回查数据库角色：用户被封禁后，已签发的空间会话也应立即失效
-        assertUserNotBanned(userId);
+        User currentUser = assertUserNotBanned(userId);
         // 优先从上下文中获取 SpaceUser 对象
         SpaceUser spaceUser = authContext.getSpaceUser();
         if (spaceUser != null) {
@@ -93,6 +93,9 @@ public class StpInterfaceImpl implements StpInterface {
             if (spaceUser == null) {
                 throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "未找到空间用户信息");
             }
+            if (userService.isAdmin(currentUser)) {
+                return ADMIN_PERMISSIONS;
+            }
             // 取出当前登录用户对应的 spaceUser
             SpaceUser loginSpaceUser = spaceUserService.lambdaQuery()
                     .eq(SpaceUser::getSpaceId, spaceUser.getSpaceId())
@@ -101,7 +104,6 @@ public class StpInterfaceImpl implements StpInterface {
             if (loginSpaceUser == null) {
                 return new ArrayList<>();
             }
-            // 这里会导致管理员在私有空间没有权限，可以再查一次库处理
             return spaceUserAuthManager.getPermissionsByRole(loginSpaceUser.getSpaceRole());
         }
         // 如果没有 spaceUserId，尝试通过 spaceId 或 pictureId 获取 Space 对象并处理
@@ -123,7 +125,7 @@ public class StpInterfaceImpl implements StpInterface {
             spaceId = picture.getSpaceId();
             // 公共图库，仅本人或管理员可操作
             if (spaceId == null) {
-                if (picture.getUserId().equals(userId) || userService.isAdmin(loginUser)) {
+                if (picture.getUserId().equals(userId) || userService.isAdmin(currentUser)) {
                     return ADMIN_PERMISSIONS;
                 } else {
                     // 不是自己的图片，仅可查看
@@ -139,14 +141,14 @@ public class StpInterfaceImpl implements StpInterface {
         // 根据 Space 类型判断权限
         if (space.getSpaceType() == SpaceTypeEnum.PRIVATE.getValue()) {
             // 私有空间，仅本人或管理员有权限
-            if (space.getUserId().equals(userId) || userService.isAdmin(loginUser)) {
+            if (space.getUserId().equals(userId) || userService.isAdmin(currentUser)) {
                 return ADMIN_PERMISSIONS;
             } else {
                 return new ArrayList<>();
             }
         } else {
             // 团队空间：系统管理员拥有全部空间权限，与私有空间保持一致。
-            if (userService.isAdmin(loginUser)) {
+            if (userService.isAdmin(currentUser)) {
                 return ADMIN_PERMISSIONS;
             }
             // 团队空间，查询 SpaceUser 并获取角色和权限
@@ -164,11 +166,15 @@ public class StpInterfaceImpl implements StpInterface {
     /**
      * 封禁账号不允许通过空间权限校验。
      */
-    void assertUserNotBanned(Long userId) {
+    User assertUserNotBanned(Long userId) {
         User user = userService.getById(userId);
-        if (user != null && UserRoleEnum.BAN.getValue().equals(user.getUserRole())) {
+        if (user == null) {
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
+        }
+        if (UserRoleEnum.BAN.getValue().equals(user.getUserRole())) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "账号已封禁，无法进入工作空间。请联系管理员。");
         }
+        return user;
     }
 
     /**

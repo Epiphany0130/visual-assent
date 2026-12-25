@@ -59,8 +59,8 @@ vi.mock('gsap/ScrollTrigger', () => ({
 
 vi.mock('lenis', () => ({
   default: class Lenis {
-    constructor() {
-      mocks.lenisConstructed()
+    constructor(options: unknown) {
+      mocks.lenisConstructed(options)
     }
 
     on(...args: unknown[]): void {
@@ -146,6 +146,15 @@ describe('useHomeStory', () => {
     expect(mocks.lenisDestroy).toHaveBeenCalledTimes(1)
     expect(mocks.tickerRemove).toHaveBeenCalledTimes(1)
     expect(removeListenerSpy).toHaveBeenCalledWith('resize', resizeHandler)
+  })
+
+  it('reduces the distance of a wheel gesture on the home story', () => {
+    const { wrapper } = mountStory()
+    expect(mocks.lenisConstructed).toHaveBeenCalledWith(expect.objectContaining({
+      smoothWheel: true,
+      wheelMultiplier: 0.6
+    }))
+    wrapper.unmount()
   })
 
   it('only refreshes ScrollTrigger on resize instead of rebuilding the story', () => {

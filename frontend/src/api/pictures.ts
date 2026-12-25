@@ -99,7 +99,7 @@ export const pictureApi = {
   async upload(file: File, payload: PictureUploadFileRequest): Promise<PictureVO> {
     const form = new FormData()
     form.append('file', file)
-    form.append('spaceId', payload.spaceId)
+    if (payload.spaceId !== undefined) form.append('spaceId', payload.spaceId)
     if (payload.picName) form.append('picName', payload.picName)
     const picture = await request<PictureVO>({
       url: '/picture/upload',

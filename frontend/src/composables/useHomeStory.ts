@@ -90,7 +90,7 @@ export function useHomeStory(
     lenis = new Lenis({
       duration: 1.1,
       smoothWheel: true,
-      wheelMultiplier: 1,
+      wheelMultiplier: 0.6,
       touchMultiplier: 1.5
     })
     lenis.on('scroll', ScrollTrigger.update)
@@ -178,7 +178,7 @@ export function useHomeStory(
 
     masterTimeline.to({ pad: 0 }, { pad: 1, duration: 100 }, 0)
 
-    const crossfade = 2.5
+    const crossfade = 4.5
     masterTimeline
       .to(select('.scene-1'), { autoAlpha: 0, duration: crossfade }, 18 - crossfade)
       .to(select('.scene-2'), { autoAlpha: 1, duration: crossfade }, 18 - crossfade)
@@ -188,8 +188,8 @@ export function useHomeStory(
       .to(select('.scene-4'), { autoAlpha: 1, duration: crossfade }, 58 - crossfade)
       .to(select('.scene-4'), { autoAlpha: 0, duration: crossfade }, 76 - crossfade)
       .to(select('.scene-5'), { autoAlpha: 1, duration: crossfade }, 76 - crossfade)
-      .to(select('.scene-5'), { autoAlpha: 0, duration: crossfade }, 91)
-      .to(select('.scene-6'), { autoAlpha: 1, duration: crossfade }, 91)
+      .to(select('.scene-5'), { autoAlpha: 0, duration: crossfade }, 93.5 - crossfade)
+      .to(select('.scene-6'), { autoAlpha: 1, duration: crossfade }, 93.5 - crossfade)
 
     // Scene 1 parallax.
     masterTimeline.to(select('.ridge'), { yPercent: -6, duration: 20 }, 0)

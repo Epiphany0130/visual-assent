@@ -18,7 +18,7 @@ const roleLabel = computed(() => {
   return '查看者'
 })
 const ownerLabel = computed(
-  () => props.space.user?.userName || props.space.user?.userAccount || '未知'
+  () => props.space.user?.userName || props.space.user?.userAccount || props.space.userId || '未知'
 )
 const usedCount = computed(() => props.space.totalCount ?? 0)
 const maxCount = computed(() => props.space.maxCount ?? 0)

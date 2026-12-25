@@ -65,6 +65,11 @@ export const useUserStore = defineStore('user', () => {
     return session
   }
 
+  async function updateDisplayName(userName: string): Promise<void> {
+    const updated = await authApi.updateDisplayName(userName)
+    if (user.value?.id === updated.id) user.value = updated
+  }
+
   async function logout(): Promise<void> {
     await authApi.logout()
     clear()
@@ -80,6 +85,7 @@ export const useUserStore = defineStore('user', () => {
     isAdmin,
     fetchCurrentUser,
     login,
+    updateDisplayName,
     logout,
     clear
   }

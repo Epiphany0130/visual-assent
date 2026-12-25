@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import type { LevelInfo, SpaceVO } from '@/api/types'
 import { spaceApi } from '@/api/spaces'
 import AppEmpty from '@/components/base/AppEmpty.vue'
@@ -59,7 +60,7 @@ function typeLabel(value?: number): string {
 }
 
 function ownerLabel(space: SpaceVO): string {
-  return space.user?.userName || space.user?.userAccount || space.userId || '未知'
+  return space.user?.userName || space.user?.userAccount || '未知'
 }
 
 function formatSize(bytes?: number): string {
@@ -248,7 +249,7 @@ onMounted(() => {
         >
       </label>
       <label class="admin-field">
-        <span>Owner ID</span>
+        <span>创建人 ID</span>
         <input
           v-model="ownerQuery"
           data-test="space-search-owner"
@@ -355,7 +356,7 @@ onMounted(() => {
         <thead>
           <tr>
             <th>空间</th>
-            <th>Owner</th>
+            <th>创建人</th>
             <th>等级</th>
             <th>类型</th>
             <th>用量</th>
@@ -395,6 +396,12 @@ onMounted(() => {
             </td>
             <td>
               <div class="space-actions">
+                <RouterLink
+                  class="admin-btn space-action"
+                  :to="{ name: 'space-detail', params: { id: space.id }, query: { from: 'admin-spaces' } }"
+                >
+                  进入空间
+                </RouterLink>
                 <button
                   type="button"
                   class="admin-btn space-action"

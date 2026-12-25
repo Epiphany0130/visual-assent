@@ -2,9 +2,20 @@
 
 ## Purpose
 
-让有流转权限的用户把图片从一个空间移动到另一个空间或公共图库，并由管理员在后台完成审批和结果追踪。
+用户可以把公共图片复制到可写空间，或将自己的个人空间图片直接移入可写团队。其他移动仍由管理员审批。
 
 ## Requirements
+
+### Requirement: 加入空间
+Users SHALL be able to collect an approved public picture into their own private space or a joined team where they have `picture:upload`.
+
+#### Scenario: 加入团队
+- **WHEN** a team editor collects an approved public picture
+- **THEN** the team receives a copy, the original remains public and no transfer review is required
+
+#### Scenario: 无上传权限
+- **WHEN** a regular user lacks upload permission in the target team
+- **THEN** the app excludes that team and the server rejects both collection and transfer requests
 
 ### Requirement: 发起流转
 A user whose picture permission list contains `picture:transfer` SHALL be able to start a transfer from the picture detail page or the space picture list by choosing a target and an optional reason.
@@ -19,10 +30,18 @@ A user whose picture permission list contains `picture:transfer` SHALL be able t
 
 #### Scenario: 提交成功
 - **WHEN** the transfer request succeeds
-- **THEN** the app shows a pending-review state and the transfer record identifier
+- **THEN** the app shows the actual execution and review state and the transfer record identifier
+
+#### Scenario: 个人空间直接转入团队
+- **WHEN** users move their own picture from their private space to a team where they have upload permission
+- **THEN** the move and both quota changes commit together, the record is approved and executed, and the picture content review status is unchanged
+
+#### Scenario: 其他流转
+- **WHEN** a user requests any other allowed move, including publication to the public gallery
+- **THEN** the picture stays in the source until the transfer is approved
 
 ### Requirement: 目标空间选择
-The transfer dialog SHALL let the user choose the public gallery or one of the spaces they can access, SHALL exclude the picture's current space, and SHALL allow searching the options by name.
+The transfer dialog SHALL let the user choose the public gallery or one of the spaces where they have upload permission, SHALL exclude the picture's current space, and SHALL allow searching the options by name.
 
 #### Scenario: 选择公共图库
 - **WHEN** the user selects the public gallery as the target
@@ -67,7 +86,7 @@ The transfer detail SHALL show the picture, source space, target space, initiati
 - **THEN** the list returns matching records
 
 ### Requirement: 用户侧状态可见性
-After initiating a transfer the user SHALL see the pending status for that record. A complete personal transfer history list is out of scope for this phase because the backend does not expose a non-admin list endpoint.
+After initiating a transfer the user SHALL see the current status for that record. A complete personal transfer history list is out of scope for this phase because the backend does not expose a non-admin list endpoint.
 
 #### Scenario: 发起后查看状态
 - **WHEN** the user returns to the picture after submitting a transfer

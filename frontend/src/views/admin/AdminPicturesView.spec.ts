@@ -12,6 +12,8 @@ vi.mock('@/api/pictures', () => ({
     getVO: vi.fn(),
     remove: vi.fn(),
     update: vi.fn(),
+    upload: vi.fn(),
+    uploadByUrl: vi.fn(),
     review: vi.fn(),
     batchReview: vi.fn(),
     batchFetch: vi.fn()
@@ -90,6 +92,36 @@ beforeEach(() => {
 })
 
 describe('AdminPicturesView', () => {
+  it('uploads a local file to the public gallery and refreshes the list', async () => {
+    vi.mocked(pictureApi.upload).mockResolvedValue({ ...pending, name: '公共素材', reviewStatus: 1 })
+    const wrapper = await mountView()
+    const file = new File(['image'], '公共素材.png', { type: 'image/png' })
+
+    await wrapper.get('[data-test="open-public-upload"]').trigger('click')
+    const input = wrapper.get('[data-test="upload-input"]')
+    Object.defineProperty(input.element, 'files', { value: [file] })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(pictureApi.upload).toHaveBeenCalledWith(file, { picName: '公共素材' })
+    expect(pictureApi.adminListPage).toHaveBeenCalledTimes(2)
+  })
+
+  it('uploads a URL to the public gallery and refreshes the list', async () => {
+    vi.mocked(pictureApi.uploadByUrl).mockResolvedValue({ ...pending, reviewStatus: 1 })
+    const wrapper = await mountView()
+    const fileUrl = 'https://example.com/picture.jpg'
+
+    await wrapper.get('[data-test="open-public-upload"]').trigger('click')
+    await wrapper.get('[data-test="upload-url-toggle"]').trigger('click')
+    await wrapper.get('[data-test="upload-url"]').setValue(fileUrl)
+    await wrapper.get('[data-test="upload-url-form"]').trigger('submit')
+    await flushPromises()
+
+    expect(pictureApi.uploadByUrl).toHaveBeenCalledWith({ fileUrl })
+    expect(pictureApi.adminListPage).toHaveBeenCalledTimes(2)
+  })
+
   it('loads pictures and passes id/name/user/status filters to the api', async () => {
     const wrapper = await mountView()
 
